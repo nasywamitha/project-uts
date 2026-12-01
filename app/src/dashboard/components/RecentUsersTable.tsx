@@ -1,16 +1,19 @@
 import Link from 'next/link';
 
-type Props = {
-  users: Array<{
-    id: string | number;
-    name: string;
-    email: string;
-    registerDate: string;
-    status: 'Aktif' | 'Nonaktif';
-  }>;
+type RecentUserItem = {
+  id: string | number;
+  name: string;
+  email: string;
+  registerDate: string;
+  status: 'Aktif' | 'Nonaktif';
 };
 
-export default function RecentUsersTable({ users }: Props) {
+type Props = {
+  users: RecentUserItem[];
+  onSelectUser?: (user: RecentUserItem) => void;
+};
+
+export default function RecentUsersTable({ users, onSelectUser }: Props) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-4 sm:p-5 mt-6">
       <div className="flex justify-between items-center mb-4">
@@ -35,41 +38,53 @@ export default function RecentUsersTable({ users }: Props) {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {(!users || users.length === 0) ? (
+            {!users || users.length === 0 ? (
               <tr>
-                <td colSpan={5} className="text-center p-6 text-gray-400">Belum ada pengguna terbaru.</td>
+                <td colSpan={5} className="text-center p-6 text-gray-400">
+                  Belum ada pengguna terbaru.
+                </td>
               </tr>
             ) : (
-              users.map((user) => (
-                <tr key={user.id} className="hover:bg-gray-50/60">
-                  <td className="p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs">
-                        {user.name.substring(0, 2).toUpperCase()}
+              users.map((user) => {
+                const isActive = user.status !== 'Nonaktif';
+                return (
+                  <tr key={user.id} className="hover:bg-gray-50/60">
+                    <td className="p-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs">
+                          {user.name.substring(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                          <span className="font-bold text-gray-800 block">{user.name}</span>
+                          <span className="text-[10px] text-gray-400">ID: USR-{user.id}</span>
+                        </div>
                       </div>
-                      <div>
-                        <span className="font-bold text-gray-800 block">{user.name}</span>
-                        <span className="text-[10px] text-gray-400">ID: USR-{user.id}</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="p-4 text-gray-500">{user.email}</td>
-                  <td className="p-4 text-gray-500">{user.registerDate}</td>
-                  <td className="p-4 text-center">
-                    <span className="px-3 py-1 rounded-full text-[11px] font-semibold inline-block bg-emerald-100/70 text-emerald-600">
-                      {user.status}
-                    </span>
-                  </td>
-                  <td className="p-4 text-right pr-4">
-                    <Link
-                      href={`/pengguna/${user.id}`}
-                      className="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold inline-block transition"
-                    >
-                      Detail
-                    </Link>
-                  </td>
-                </tr>
-              ))
+                    </td>
+                    <td className="p-4 text-gray-500">{user.email}</td>
+                    <td className="p-4 text-gray-500">{user.registerDate}</td>
+                    <td className="p-4 text-center">
+                      <span
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-block ${
+                          isActive
+                            ? 'bg-emerald-100/70 text-emerald-600'
+                            : 'bg-red-100 text-red-600'
+                        }`}
+                      >
+                        {user.status}
+                      </span>
+                    </td>
+                    <td className="p-4 text-right pr-4">
+                      <button
+                        type="button"
+                        onClick={() => onSelectUser?.(user)}
+                        className="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold inline-block transition cursor-pointer"
+                      >
+                        Detail
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
