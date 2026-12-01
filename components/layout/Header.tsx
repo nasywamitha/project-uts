@@ -1,16 +1,66 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Bell, Check, UserPlus, ShieldAlert, Info, Search, LogOut, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/useAuth';
 import { settingsService } from '@/services/settingsService';
 
+type NotifType = 'user' | 'security' | 'system';
+
+interface NotificationItem {
+  id: string | number;
+  title: string;
+  desc: string;
+  time: string;
+  isRead: boolean;
+  type?: NotifType;
+  link?: string;
+}
+
+const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001/api';
+const API_URL = rawBaseUrl.replace(/\/+$/, '');
+const POLL_INTERVAL_MS = 15000;
+const READ_IDS_STORAGE_KEY = 'uku_read_notification_ids';
+
+const DEFAULT_NOTIFICATIONS: NotificationItem[] = [];
+
+const getReadIdsFromStorage = (): Set<string> => {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(READ_IDS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+};
+
+const saveReadIdsToStorage = (ids: Set<string>) => {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(READ_IDS_STORAGE_KEY, JSON.stringify(Array.from(ids)));
+  } catch {
+    // Abaikan jika storage tidak tersedia
+  }
+};
+
+const getNotifVisual = (type?: NotifType) => {
+  switch (type) {
+    case 'user':
+      return { icon: UserPlus, color: 'text-blue-500 bg-blue-50' };
+    case 'security':
+      return { icon: ShieldAlert, color: 'text-red-500 bg-red-50' };
+    default:
+      return { icon: Info, color: 'text-amber-500 bg-amber-50' };
+  }
+};
+
 export default function Header() {
   const { user } = useAuth() as { user: any };
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(3);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(DEFAULT_NOTIFICATIONS);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [loadingLogout, setLoadingLogout] = useState(false);
   const [profileFallback, setProfileFallback] = useState<{
@@ -18,6 +68,8 @@ export default function Header() {
     email?: string;
     role?: string;
   } | null>(null);
+
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   useEffect(() => {
     let active = true;
@@ -43,6 +95,125 @@ export default function Header() {
     };
   }, []);
 
+  const fetchRealtimeNotifications = useCallback(async () => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    const readIds = getReadIdsFromStorage();
+
+    try {
+      const res = await fetch(`${API_URL}/notifications`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        cache: 'no-store',
+      });
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      const json = await res.json();
+      const list = Array.isArray(json) ? json : json?.data || [];
+
+      if (Array.isArray(list)) {
+        const mapped: NotificationItem[] = list.map((item: any, idx: number) => {
+          const id = item.id ?? `notif-${idx}`;
+          const isAlreadyRead = Boolean(item.isRead ?? item.is_read) || readIds.has(String(id));
+          return {
+            id,
+            title: item.title || item.judul || 'Notifikasi Baru',
+            desc: item.desc || item.deskripsi || item.message || '',
+            time: item.time || item.waktu || 'Baru saja',
+            isRead: isAlreadyRead,
+            type: item.type || 'system',
+            link: item.link || '/notifikasi',
+          };
+        });
+        setNotifications(mapped);
+        return;
+      }
+    } catch {
+      // Pertahankan daftar dari state/database tanpa menyisipkan dummy
+    }
+
+    setNotifications((prev) =>
+      prev.map((item) => ({
+        ...item,
+        isRead: item.isRead || readIds.has(String(item.id)),
+      }))
+    );
+  }, []);
+
+  useEffect(() => {
+    fetchRealtimeNotifications();
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchRealtimeNotifications();
+      }
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        fetchRealtimeNotifications();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [fetchRealtimeNotifications]);
+
+  const markItemAsRead = async (id: string | number) => {
+    const readIds = getReadIdsFromStorage();
+    readIds.add(String(id));
+    saveReadIdsToStorage(readIds);
+
+    setNotifications((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, isRead: true } : item))
+    );
+
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    try {
+      await fetch(`${API_URL}/notifications/${encodeURIComponent(String(id))}/read`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+    } catch {
+      // Abaikan jika endpoint PATCH belum tersedia di backend
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    const readIds = getReadIdsFromStorage();
+    notifications.forEach((item) => readIds.add(String(item.id)));
+    saveReadIdsToStorage(readIds);
+
+    setNotifications((prev) => prev.map((item) => ({ ...item, isRead: true })));
+
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    try {
+      await fetch(`${API_URL}/notifications/read-all`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+    } catch {
+      // Abaikan jika endpoint PATCH belum tersedia di backend
+    }
+  };
+
   const displayName =
     user?.name || user?.nama || profileFallback?.name || 'Admin';
   const displayEmail =
@@ -50,7 +221,6 @@ export default function Header() {
   const displayRole =
     user?.role || profileFallback?.role || 'Admin';
 
-  // Ambil inisial nama untuk avatar (Contoh: "Admin UKu" menjadi "AU")
   const getInitials = (name: string) => {
     const clean = (name || 'Admin').trim();
     if (!clean) return 'AD';
@@ -62,50 +232,15 @@ export default function Header() {
       .substring(0, 2);
   };
 
-  const notifications = [
-    {
-      id: 1,
-      title: 'Pendaftaran Pengguna Baru',
-      desc: 'Andi Pratama telah terdaftar ke sistem.',
-      time: '5 menit yang lalu',
-      isRead: false,
-      icon: UserPlus,
-      color: 'text-blue-500 bg-blue-50',
-      link: '/pengguna/USR-8831',
-    },
-    {
-      id: 2,
-      title: 'Percobaan Login mencurigakan',
-      desc: '3 kali gagal login pada akun Fajar Nugroho.',
-      time: '1 jam yang lalu',
-      isRead: false,
-      icon: ShieldAlert,
-      color: 'text-red-500 bg-red-50',
-      link: '/pengguna/USR-8827',
-    },
-    {
-      id: 3,
-      title: 'Pembaruan Sistem',
-      desc: 'Versi v1.0.1 akan diperbarui malam ini.',
-      time: '3 jam yang lalu',
-      isRead: true,
-      icon: Info,
-      color: 'text-amber-500 bg-amber-50',
-      link: '/notifikasi',
-    },
-  ];
-
   const handleLogout = async () => {
     setLoadingLogout(true);
     try {
-      // Opsional: panggil endpoint logout BE jika sudah ada
       await fetch('/api/auth/logout', {
         method: 'POST',
       });
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
-      // 1. Bersihkan semua data sesi di localStorage
       localStorage.removeItem('token');
       localStorage.removeItem('accessToken');
       localStorage.removeItem('user');
@@ -113,10 +248,7 @@ export default function Header() {
       localStorage.removeItem('userEmail');
       localStorage.removeItem('userRole');
 
-      // 2. Hapus cookie token (harus sama path & SameSite-nya dengan saat login)
       document.cookie = 'token=; path=/; max-age=0; SameSite=Lax';
-
-      // 3. Arahkan ke halaman /login
       window.location.href = '/login';
     }
   };
@@ -129,6 +261,7 @@ export default function Header() {
         <input
           type="text"
           placeholder="Cari transaksi, pengguna, data..."
+          suppressHydrationWarning
           className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-amber-500"
         />
       </div>
@@ -140,8 +273,12 @@ export default function Header() {
           <button
             type="button"
             onClick={() => {
-              setIsNotifOpen(!isNotifOpen);
+              const nextOpen = !isNotifOpen;
+              setIsNotifOpen(nextOpen);
               setIsProfileOpen(false);
+              if (nextOpen) {
+                fetchRealtimeNotifications();
+              }
             }}
             className="p-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 transition relative bg-white cursor-pointer"
           >
@@ -165,7 +302,7 @@ export default function Header() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setUnreadCount(0)}
+                  onClick={handleMarkAllRead}
                   className="text-[11px] text-amber-600 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
                 >
                   <Check className="w-3 h-3" /> Tandai Dibaca
@@ -173,28 +310,37 @@ export default function Header() {
               </div>
 
               <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">
-                {notifications.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <Link
-                      key={item.id}
-                      href={item.link}
-                      onClick={() => setIsNotifOpen(false)}
-                      className={`p-3.5 flex gap-3 hover:bg-gray-50 transition block ${
-                        !item.isRead ? 'bg-amber-50/20' : ''
-                      }`}
-                    >
-                      <div className={`p-2 rounded-xl h-fit ${item.color}`}>
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-xs font-bold text-gray-800">{item.title}</p>
-                        <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">{item.desc}</p>
-                        <span className="text-[10px] text-gray-400 mt-1.5 block">{item.time}</span>
-                      </div>
-                    </Link>
-                  );
-                })}
+                {notifications.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-gray-400">
+                    Belum ada notifikasi dari database.
+                  </div>
+                ) : (
+                  notifications.map((item) => {
+                    const { icon: Icon, color } = getNotifVisual(item.type);
+                    return (
+                      <Link
+                        key={item.id}
+                        href={item.link || '/notifikasi'}
+                        onClick={() => {
+                          markItemAsRead(item.id);
+                          setIsNotifOpen(false);
+                        }}
+                        className={`p-3.5 flex gap-3 hover:bg-gray-50 transition block ${
+                          !item.isRead ? 'bg-amber-50/20' : ''
+                        }`}
+                      >
+                        <div className={`p-2 rounded-xl h-fit ${color}`}>
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="flex-1">
+                          <p className="text-xs font-bold text-gray-800">{item.title}</p>
+                          <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">{item.desc}</p>
+                          <span className="text-[10px] text-gray-400 mt-1.5 block">{item.time}</span>
+                        </div>
+                      </Link>
+                    );
+                  })
+                )}
               </div>
 
               <Link
@@ -218,24 +364,19 @@ export default function Header() {
             }}
             className="flex items-center gap-3 focus:outline-none hover:opacity-80 transition cursor-pointer p-1 rounded-xl"
           >
-            {/* Avatar Dinamis berdasarkan nama user */}
             <div className="w-8 h-8 rounded-full bg-amber-500 text-white flex items-center justify-center font-bold text-xs">
               {getInitials(displayName)}
             </div>
             <div className="hidden sm:block text-left">
-              {/* Nama Dinamis */}
               <p className="text-xs font-bold text-gray-800 leading-tight">
                 {displayName}
               </p>
-              {/* Role Dinamis */}
               <p className="text-[10px] text-gray-400">{displayRole}</p>
             </div>
           </button>
 
-          {/* Dropdown Menu Profil & Logout */}
           {isProfileOpen && (
             <div className="absolute right-0 mt-3 w-56 bg-white rounded-2xl border border-gray-200 shadow-2xl z-50 overflow-hidden">
-              {/* Header Info Akun */}
               <div className="p-4 border-b border-gray-100 bg-gray-50/50">
                 <p className="text-xs font-bold text-gray-800">{displayName}</p>
                 <p className="text-[11px] text-gray-500 truncate mt-0.5">
@@ -243,7 +384,6 @@ export default function Header() {
                 </p>
               </div>
 
-              {/* Menu Langsung ke Halaman Pengaturan Utama */}
               <div className="p-1.5">
                 <Link
                   href="/pengaturan"
@@ -255,7 +395,6 @@ export default function Header() {
                 </Link>
               </div>
 
-              {/* Tombol Logout / Keluar Sesi */}
               <div className="p-1.5 border-t border-gray-100 bg-gray-50/30">
                 <button
                   type="button"

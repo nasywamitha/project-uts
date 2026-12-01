@@ -131,16 +131,15 @@ export const settingsService = {
   },
 
   getSessions: async (): Promise<ActiveSessionItem[]> => {
-    const response = await fetch(`${API_URL}/settings/sessions`, {
-      method: 'GET',
-      headers: getAuthHeaders(),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(result.message || 'Gagal memuat perangkat aktif');
-    }
-    return Array.isArray(result) ? result : result.data || [];
-  },
+  const res = await fetch(`${API_URL}/settings/sessions`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`Gagal memuat perangkat aktif (HTTP ${res.status})`);
+  const json = await res.json();
+  return Array.isArray(json) ? json : json.data || [];
+},
 
   terminateSession: async (id: number | string) => {
     const response = await fetch(`${API_URL}/settings/session/${id}`, {

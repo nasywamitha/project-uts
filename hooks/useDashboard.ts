@@ -1,32 +1,55 @@
 import { useState, useEffect } from 'react';
 import { dashboardService } from '@/services/dashboardService';
 
-export function useDashboard() {
-  const [data, setData] = useState<any>({
-    stats: { totalPengguna: 0, penggunaAktif: 0, penggunaBaru: 0, totalAktivitas: 0 },
-    chart: [],
-    features: [],       // Kosong secara default
-    recentUsers: [],    // Kosong secara default
-  });
+const DEFAULT_DASHBOARD_DATA = {
+  stats: { totalPengguna: 0, penggunaAktif: 0, penggunaBaru: 0, totalAktivitas: 0 },
+  chart: [],
+  features: [],
+  recentUsers: [],
+};
+
+export function useDashboard(month?: string) {
+  const [data, setData] = useState<any>(DEFAULT_DASHBOARD_DATA);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    dashboardService.getDashboardData()
-      .then((res) => {
-        if (res) setData(res);
+    let isCancelled = false;
+    setIsLoading(true);
+
+    const getDataFn =
+      (dashboardService as any).getDashboardData ||
+      (dashboardService as any).getSummary;
+
+    getDataFn(month)
+      .then((res: any) => {
+        if (isCancelled) return;
+        const payload = res?.data ?? res;
+        if (payload) {
+          setData({
+            ...DEFAULT_DASHBOARD_DATA,
+            ...payload,
+            stats: {
+              ...DEFAULT_DASHBOARD_DATA.stats,
+              ...(payload.stats || {}),
+            },
+          });
+        }
       })
-      .catch((err) => {
+      .catch((err: any) => {
+        if (isCancelled) return;
         console.error('Error fetching dashboard:', err);
-        // Fallback jika backend belum siap / kosong
-        setData({
-          stats: { totalPengguna: 0, penggunaAktif: 0, penggunaBaru: 0, totalAktivitas: 0 },
-          chart: [],
-          features: [],
-          recentUsers: [],
-        });
+        setData(DEFAULT_DASHBOARD_DATA);
       })
-      .finally(() => setIsLoading(false));
-  }, []);
+      .finally(() => {
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [month]);
 
   return { ...data, isLoading };
 }

@@ -37,13 +37,22 @@ export default function CategoryPage() {
     };
   };
 
+  const mapCategories = (rawData: any, fallbackType: string): Category[] => {
+    if (!Array.isArray(rawData)) return [];
+    return rawData.map((item: any) => ({
+      id: String(item.id),
+      name: String(item.name ?? ''),
+      icon: String(item.icon ?? 'utensils'),
+      type: String(item.type || fallbackType),
+    }));
+  };
+
   const fetchCategories = useCallback(async () => {
     try {
+      const headers = getAuthHeaders();
       const res = await fetch(
         `${API_BASE_URL}?type=${encodeURIComponent(activeTab)}`,
-        {
-          headers: getAuthHeaders(),
-        }
+        { headers }
       );
 
       if (!res.ok) {
@@ -54,16 +63,22 @@ export default function CategoryPage() {
       }
 
       const data = await res.json();
-      const formattedCategories: Category[] = Array.isArray(data.data)
-        ? data.data.map((item: any) => ({
-            id: String(item.id),
-            name: String(item.name ?? ''),
-            icon: String(item.icon ?? 'utensils'),
-            type: String(item.type ?? ''),
-          }))
-        : [];
+      let formatted = mapCategories(data.data, activeTab);
 
-      setCategories(formattedCategories);
+      // Jika di tab Pemasukan kosong karena kategori di BE disamakan/tidak difilter per tipe,
+      // ambil daftar kategori utama agar tetap muncul di tab Pemasukan
+      if (activeTab === 'Pemasukan' && formatted.length === 0) {
+        const fallbackRes = await fetch(API_BASE_URL, { headers });
+        if (fallbackRes.ok) {
+          const fallbackData = await fallbackRes.json();
+          formatted = mapCategories(fallbackData.data, 'Pemasukan').map((cat) => ({
+            ...cat,
+            type: 'Pemasukan',
+          }));
+        }
+      }
+
+      setCategories(formatted);
     } catch (error) {
       console.error('Error fetching categories:', error);
       setCategories([]);
@@ -135,13 +150,27 @@ export default function CategoryPage() {
 
       <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 mb-4">
         <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 bg-red-500 rounded-full"></span>
+          <span
+            className={`w-2.5 h-2.5 rounded-full ${
+              activeTab === 'Pengeluaran' ? 'bg-red-500' : 'bg-emerald-500'
+            }`}
+          />
           <h2 className="font-bold text-gray-800 text-sm">Kategori {activeTab}</h2>
-          <span className="bg-red-100 text-red-600 text-xs font-bold px-2 py-0.5 rounded-full">
+          <span
+            className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+              activeTab === 'Pengeluaran'
+                ? 'bg-red-100 text-red-600'
+                : 'bg-emerald-100 text-emerald-600'
+            }`}
+          >
             {categories.length} Kategori
           </span>
         </div>
-        <span className="text-xs text-gray-400">Kebutuhan alokasi biaya</span>
+        <span className="text-xs text-gray-400">
+          {activeTab === 'Pengeluaran'
+            ? 'Kebutuhan alokasi biaya'
+            : 'Kategori pemasukan yang tersedia'}
+        </span>
       </div>
 
       <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-x-auto">

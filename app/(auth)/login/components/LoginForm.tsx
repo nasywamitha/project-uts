@@ -63,32 +63,32 @@ export default function LoginForm({ onError }: LoginFormProps) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="block text-xs font-semibold text-gray-700 mb-1">
-          Email atau ID Pengguna
-        </label>
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-          placeholder="nama@email.com"
-          className="w-full px-4 py-3 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
-        />
-      </div>
+  <label className="block text-xs font-semibold text-gray-900 mb-1">
+    Email atau ID Pengguna
+  </label>
+  <input
+    type="email"
+    value={email}
+    onChange={(e) => setEmail(e.target.value)}
+    required
+    placeholder="Masukkan email atau ID pengguna"
+    className="w-full px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
+  />
+</div>
 
       <div>
-        <label className="block text-xs font-semibold text-gray-700 mb-1">
-          Kata Sandi
-        </label>
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          placeholder="••••••••"
-          className="w-full px-4 py-3 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
-        />
-      </div>
+  <label className="block text-xs font-semibold text-gray-900 mb-1">
+    Kata Sandi
+  </label>
+  <input
+    type="password"
+    value={password}
+    onChange={(e) => setPassword(e.target.value)}
+    required
+    placeholder="Masukkan kata sandi"
+    className="w-full px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
+  />
+</div>
 
       <button
         type="submit"
