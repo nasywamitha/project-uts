@@ -1,7 +1,7 @@
 'use server';
 
 import { cookies } from 'next/headers';
-import { API_BASE_URL } from '@/lib/api';
+import { getApiBaseUrl } from '@/lib/api';
 
 export type ActionState = {
   success: boolean;
@@ -24,7 +24,7 @@ export async function createCategoryAction(
   const token = cookieStore.get('token')?.value;
 
   try {
-    const res = await fetch(`${API_BASE_URL}/categories`, {
+    const res = await fetch(`${getApiBaseUrl()}/categories`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

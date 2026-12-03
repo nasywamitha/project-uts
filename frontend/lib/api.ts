@@ -1,17 +1,34 @@
-const RAW_API_URL =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
+const RAW_BACKEND_URL =
+  process.env.BACKEND_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'https://backend-uku.vercel.app';
 
 /**
- * Normalizes NEXT_PUBLIC_API_URL whether it is provided with or without `/api`
- * or a trailing slash.
+ * Normalizes backend URL whether provided with or without `/api` or trailing slash.
  */
-export function getApiOrigin(): string {
-  const trimmed = RAW_API_URL.trim().replace(/\/+$/, '');
+export function getBackendOrigin(): string {
+  const trimmed = RAW_BACKEND_URL.trim().replace(/\/+$/, '');
   return trimmed.endsWith('/api') ? trimmed.slice(0, -4) : trimmed;
 }
 
-export const API_ORIGIN = getApiOrigin();
-export const API_BASE_URL = `${API_ORIGIN}/api`;
+export const API_ORIGIN = getBackendOrigin();
+
+/**
+ * In the browser, route requests through the same-origin Next.js proxy (`/api`)
+ * so requests to https://backend-uku.vercel.app never hit browser CORS blocks.
+ * On the server (Server Actions / Route Handlers), call the backend directly.
+ */
+export function getApiBaseUrl(): string {
+  if (
+    typeof window !== 'undefined' &&
+    process.env.NEXT_PUBLIC_USE_DIRECT_API !== 'true'
+  ) {
+    return '/api';
+  }
+  return `${getBackendOrigin()}/api`;
+}
+
+export const API_BASE_URL = getApiBaseUrl();
 
 export class ApiError extends Error {
   status: number;
@@ -92,7 +109,7 @@ export async function apiFetch<T = unknown>(
   options: RequestInit = {}
 ): Promise<T> {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const url = `${API_BASE_URL}${normalizedPath}`;
+  const url = `${getApiBaseUrl()}${normalizedPath}`;
 
   const token = getAuthToken();
   const headers = new Headers(options.headers);
@@ -128,7 +145,7 @@ export async function apiFetchBlob(
   options: RequestInit = {}
 ): Promise<Blob> {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const url = `${API_BASE_URL}${normalizedPath}`;
+  const url = `${getApiBaseUrl()}${normalizedPath}`;
 
   const token = getAuthToken();
   const headers = new Headers(options.headers);

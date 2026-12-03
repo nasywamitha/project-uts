@@ -1,12 +1,13 @@
 import axios from 'axios';
-import { API_BASE_URL, getAuthToken, handleAuthErrorStatus } from './api';
+import { getApiBaseUrl, getAuthToken, handleAuthErrorStatus } from './api';
 
 export const api = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: getApiBaseUrl(),
 });
 
 api.interceptors.request.use(
   (config) => {
+    config.baseURL = getApiBaseUrl();
     const token = getAuthToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
