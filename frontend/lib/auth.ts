@@ -1,14 +1,9 @@
 'use client';
 
+import { clearAuthStorage } from './api';
+
 export function logoutUser() {
   if (typeof window === 'undefined') return;
-
-  localStorage.removeItem('token');
-  localStorage.removeItem('user');
-
-  // Hapus cookie token yang dipakai middleware FE
-  document.cookie = 'token=; path=/; max-age=0; SameSite=Lax';
-
-  // Arahkan kembali ke halaman login
+  clearAuthStorage();
   window.location.href = '/login';
 }

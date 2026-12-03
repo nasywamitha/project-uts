@@ -1,6 +1,7 @@
 'use server';
 
 import { cookies } from 'next/headers';
+import { API_BASE_URL } from '@/lib/api';
 
 export type ActionState = {
   success: boolean;
@@ -11,27 +12,28 @@ export type ActionState = {
   };
 };
 
-export async function createCategoryAction(prevState: ActionState, formData: FormData): Promise<ActionState> {
+export async function createCategoryAction(
+  prevState: ActionState,
+  formData: FormData
+): Promise<ActionState> {
   const name = formData.get('name');
   const type = formData.get('type');
   const icon = formData.get('icon');
 
-  // 1. Ambil cookie token dari browser pengguna
   const cookieStore = await cookies();
-  const token = cookieStore.get('token')?.value; // Sesuaikan nama cookie token Anda jika berbeda (misal: 'access_token', 'session', dll)
+  const token = cookieStore.get('token')?.value;
 
   try {
-    // 2. Kirim ke backend Express dengan menyertakan Header Authorization
-    const res = await fetch('http://localhost:5001/api/categories', {
+    const res = await fetch(`${API_BASE_URL}/categories`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`, // Sertakan token di sini
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ name, type, icon }),
     });
 
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
       return {

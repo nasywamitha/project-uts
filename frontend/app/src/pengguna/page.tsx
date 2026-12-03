@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { Suspense, useState, useCallback, FormEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   X,
   Ban,
@@ -8,19 +9,21 @@ import {
   Edit3,
   CheckCircle2,
   Download,
+  Plus,
+  Shield,
 } from 'lucide-react';
 import { useUsers } from '@/hooks/useUsers';
+import { userService } from '@/services/userService';
+import { registerUser } from '@/services/authService';
 import { User } from '@/types/user';
 import UserStatsCards from './components/UserStatsCards';
 import UserTableSection from './components/UserTableSection';
-
-const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001/api';
-const API_URL = rawBaseUrl.replace(/\/+$/, '');
 
 type UserDetailData = {
   id: string | number;
   name: string;
   email: string;
+  role: 'admin' | 'user';
   status: 'Aktif' | 'Nonaktif';
   registerDate: string;
   joinedSince: string;
@@ -33,7 +36,10 @@ type UserDetailData = {
   }[];
 };
 
-export default function UsersPage() {
+function UsersPageContent() {
+  const searchParams = useSearchParams();
+  const initialSearch = searchParams.get('search') || '';
+
   const {
     users,
     stats,
@@ -41,18 +47,30 @@ export default function UsersPage() {
     setFilter,
     searchQuery,
     setSearchQuery,
+    sort,
+    setSort,
     isLoading,
+    error,
     refetchUsers,
-  } = useUsers() as ReturnType<typeof useUsers> & {
-    refetchUsers?: () => Promise<void> | void;
-  };
+  } = useUsers(initialSearch);
 
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [detailUser, setDetailUser] = useState<UserDetailData | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState<boolean>(false);
+  const [updatingRole, setUpdatingRole] = useState<boolean>(false);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
+
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [formState, setFormState] = useState({
+    nama: '',
+    email: '',
+    whatsapp: '',
+    password: '',
+  });
+  const [formError, setFormError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const openDetailModal = useCallback(async (selected: User) => {
     setIsModalOpen(true);
@@ -62,6 +80,7 @@ export default function UsersPage() {
       id: selected.id,
       name: selected.name || 'Pengguna',
       email: selected.email || '-',
+      role: String(selected.role || 'user').toLowerCase() === 'admin' ? 'admin' : 'user',
       status: selected.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
       registerDate: selected.registerDate || '-',
       joinedSince: 'Data akun aktif',
@@ -69,34 +88,27 @@ export default function UsersPage() {
       activities: [],
     });
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-
     try {
-      const res = await fetch(
-        `${API_URL}/users/web/${encodeURIComponent(String(selected.id))}`,
-        {
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          cache: 'no-store',
-        }
-      );
-
-      const resData = await res.json().catch(() => null);
-      if (!res.ok || !resData?.data) {
-        throw new Error(resData?.message || 'Gagal memuat detail pengguna');
+      const resData = await userService.getUserDetail(selected.id);
+      const d = (resData as { data?: Record<string, unknown> })?.data;
+      if (!d) {
+        throw new Error('Gagal memuat detail pengguna');
       }
 
-      const d = resData.data;
       setDetailUser({
-        id: d.id ?? selected.id,
-        name: d.name || d.nama || selected.name || 'Pengguna',
-        email: d.email || selected.email || '-',
+        id: (d.id as string | number) ?? selected.id,
+        name: String(d.name || d.nama || selected.name || 'Pengguna'),
+        email: String(d.email || selected.email || '-'),
+        role:
+          String(d.role || selected.role || 'user').toLowerCase() === 'admin'
+            ? 'admin'
+            : 'user',
         status: d.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
-        registerDate: d.registerDate || d.created_at || selected.registerDate || '-',
-        joinedSince: d.joinedSince || 'Data akun aktif',
-        lastLogin: d.lastLogin || '-',
+        registerDate: String(
+          d.registerDate || d.created_at || selected.registerDate || '-'
+        ),
+        joinedSince: String(d.joinedSince || 'Data akun aktif'),
+        lastLogin: String(d.lastLogin || '-'),
         activities: Array.isArray(d.activities) ? d.activities : [],
       });
     } catch (err: unknown) {
@@ -109,7 +121,7 @@ export default function UsersPage() {
   }, []);
 
   const closeDetailModal = () => {
-    if (updatingStatus || exportingPdf) return;
+    if (updatingStatus || updatingRole || exportingPdf) return;
     setIsModalOpen(false);
     setDetailError(null);
   };
@@ -123,40 +135,74 @@ export default function UsersPage() {
     if (nextStatus === detailUser.status) return;
 
     setUpdatingStatus(true);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-
     try {
-      const res = await fetch(
-        `${API_URL}/users/web/${encodeURIComponent(String(detailUser.id))}/status`,
-        {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({ status: nextStatus }),
-        }
+      const resData = await userService.updateUserStatus(
+        detailUser.id,
+        nextStatus
       );
-
-      const resData = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(resData?.message || 'Gagal memperbarui status pengguna');
-      }
-
       const finalStatus: 'Aktif' | 'Nonaktif' =
-        resData?.data?.status === 'Nonaktif' ? 'Nonaktif' : nextStatus;
+        (resData as { data?: { status?: string } })?.data?.status === 'Nonaktif'
+          ? 'Nonaktif'
+          : nextStatus;
 
       setDetailUser((prev) => (prev ? { ...prev, status: finalStatus } : prev));
-
-      if (typeof refetchUsers === 'function') {
-        await refetchUsers();
-      }
+      refetchUsers();
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Gagal memperbarui status pengguna';
-      alert(message);
+      alert(
+        err instanceof Error ? err.message : 'Gagal memperbarui status pengguna'
+      );
     } finally {
       setUpdatingStatus(false);
+    }
+  };
+
+  const handleRoleChange = async (nextRole: 'admin' | 'user') => {
+    if (!detailUser || updatingRole || detailUser.role === nextRole) return;
+    if (!confirm(`Ubah role ${detailUser.name} menjadi "${nextRole}"?`)) return;
+
+    setUpdatingRole(true);
+    try {
+      await userService.updateUserRole(detailUser.id, nextRole);
+      setDetailUser((prev) => (prev ? { ...prev, role: nextRole } : prev));
+      refetchUsers();
+    } catch (err: unknown) {
+      alert(
+        err instanceof Error ? err.message : 'Gagal memperbarui role pengguna'
+      );
+    } finally {
+      setUpdatingRole(false);
+    }
+  };
+
+  const handleCreateUser = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+
+    if (formState.password.length < 8) {
+      setFormError('Password minimal 8 karakter.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await registerUser({
+        nama: formState.nama.trim(),
+        email: formState.email.trim(),
+        whatsapp: formState.whatsapp.trim() || undefined,
+        password: formState.password,
+        role: 'user',
+      });
+      setFormState({ nama: '', email: '', whatsapp: '', password: '' });
+      setIsAddModalOpen(false);
+      refetchUsers();
+    } catch (err: unknown) {
+      const maybeAxios = err as { response?: { data?: { message?: string } } };
+      setFormError(
+        maybeAxios?.response?.data?.message ||
+          (err instanceof Error ? err.message : 'Gagal menambahkan pengguna.')
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -184,6 +230,7 @@ export default function UsersPage() {
         body: [
           ['Nama Lengkap', detailUser.name || '-'],
           ['Email', detailUser.email || '-'],
+          ['Role', detailUser.role || 'user'],
           ['Status', detailUser.status || '-'],
           ['Tanggal Daftar', detailUser.registerDate || '-'],
           ['Terakhir Login', detailUser.lastLogin || '-'],
@@ -225,9 +272,7 @@ export default function UsersPage() {
 
       doc.save(`detail-pengguna-${safeName || detailUser.id}.pdf`);
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Gagal mengunduh file PDF';
-      alert(message);
+      alert(err instanceof Error ? err.message : 'Gagal mengunduh file PDF');
     } finally {
       setExportingPdf(false);
     }
@@ -237,7 +282,6 @@ export default function UsersPage() {
 
   return (
     <>
-      {/* Page Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Data Pengguna</h1>
@@ -245,12 +289,26 @@ export default function UsersPage() {
             Kelola akun pengguna aplikasi dan status aksesibilitas secara terpusat.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setFormError('');
+            setIsAddModalOpen(true);
+          }}
+          className="flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 text-white font-semibold text-xs rounded-xl hover:bg-amber-600 transition w-full sm:w-auto cursor-pointer"
+        >
+          <Plus className="w-4 h-4" /> Tambah Pengguna
+        </button>
       </div>
 
-      {/* Stats Cards Component */}
+      {error && (
+        <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-600 font-medium">
+          {error}
+        </div>
+      )}
+
       <UserStatsCards stats={stats} />
 
-      {/* Table Section Component */}
       <UserTableSection
         users={users}
         isLoading={isLoading}
@@ -258,10 +316,101 @@ export default function UsersPage() {
         setSearchQuery={setSearchQuery}
         filter={filter}
         setFilter={setFilter}
+        sort={sort}
+        setSort={setSort}
         onSelectUser={openDetailModal}
       />
 
-      {/* Detail User Modal */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateUser}
+            className="bg-white rounded-2xl p-6 max-w-md w-full shadow-xl border border-gray-100 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-gray-800">Tambah Pengguna Baru</h2>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="text-gray-400 hover:text-gray-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {formError && (
+              <div className="p-3 rounded-xl bg-red-50 text-red-600 font-medium">
+                {formError}
+              </div>
+            )}
+
+            <div>
+              <label className="block font-bold text-gray-700 mb-1">Nama Lengkap *</label>
+              <input
+                type="text"
+                required
+                value={formState.nama}
+                onChange={(e) => setFormState((p) => ({ ...p, nama: e.target.value }))}
+                placeholder="Nama pengguna"
+                className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-gray-700 mb-1">Email *</label>
+              <input
+                type="email"
+                required
+                value={formState.email}
+                onChange={(e) => setFormState((p) => ({ ...p, email: e.target.value }))}
+                placeholder="user@email.com"
+                className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-gray-700 mb-1">Nomor WhatsApp</label>
+              <input
+                type="text"
+                value={formState.whatsapp}
+                onChange={(e) => setFormState((p) => ({ ...p, whatsapp: e.target.value }))}
+                placeholder="081234567890"
+                className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-gray-700 mb-1">Password *</label>
+              <input
+                type="password"
+                required
+                value={formState.password}
+                onChange={(e) => setFormState((p) => ({ ...p, password: e.target.value }))}
+                placeholder="Minimal 8 karakter"
+                className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="flex-1 py-2.5 rounded-xl font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="flex-1 py-2.5 rounded-xl font-bold text-white bg-amber-500 hover:bg-amber-600 cursor-pointer disabled:opacity-50"
+              >
+                {isSubmitting ? 'Menyimpan...' : 'Simpan Pengguna'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {isModalOpen && detailUser && (
         <div
           className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
@@ -271,7 +420,6 @@ export default function UsersPage() {
             className="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-5 sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4 pb-5 border-b border-gray-100">
               <div>
                 <h2 className="text-xl font-bold text-gray-800">Detail Pengguna</h2>
@@ -320,7 +468,6 @@ export default function UsersPage() {
               </div>
             ) : null}
 
-            {/* Top Section: Avatar Card & User Info Card */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 my-6">
               <div className="lg:col-span-5 bg-gray-50/70 rounded-2xl border border-gray-200 p-5 flex flex-col items-center justify-center text-center">
                 <div className="relative mb-3">
@@ -402,6 +549,27 @@ export default function UsersPage() {
                       </span>
                     </div>
 
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,2fr)] gap-2 items-center">
+                      <span className="text-gray-400 flex items-center gap-1">
+                        <Shield className="w-3.5 h-3.5" /> Role Akses
+                      </span>
+                      <span className="text-gray-400">:</span>
+                      <div>
+                        <select
+                          value={detailUser.role}
+                          disabled={updatingRole}
+                          onChange={(e) =>
+                            handleRoleChange(e.target.value as 'admin' | 'user')
+                          }
+                          aria-label="Role Akses Pengguna"
+                          className="px-2.5 py-1 bg-gray-50 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 focus:outline-none cursor-pointer disabled:opacity-50"
+                        >
+                          <option value="user">user</option>
+                          <option value="admin">admin</option>
+                        </select>
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,2fr)] gap-2">
                       <span className="text-gray-400">Tanggal Daftar</span>
                       <span className="text-gray-400">:</span>
@@ -422,7 +590,6 @@ export default function UsersPage() {
               </div>
             </div>
 
-            {/* Bottom Section: Activity Log */}
             <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5">
               <div className="mb-4">
                 <h3 className="font-bold text-gray-800 text-sm">Riwayat Aktivitas</h3>
@@ -489,5 +656,13 @@ export default function UsersPage() {
         </div>
       )}
     </>
+  );
+}
+
+export default function UsersPage() {
+  return (
+    <Suspense fallback={<p className="text-xs text-gray-400">Memuat data pengguna...</p>}>
+      <UsersPageContent />
+    </Suspense>
   );
 }

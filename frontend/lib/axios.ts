@@ -1,18 +1,29 @@
 import axios from 'axios';
+import { API_BASE_URL, getAuthToken, handleAuthErrorStatus } from './api';
 
 export const api = axios.create({
-  baseURL: 'http://localhost:5001/api', // Sesuaikan URL backend Anda
+  baseURL: API_BASE_URL,
 });
 
-// Interceptor untuk menyisipkan token secara otomatis ke setiap request
-api.interceptors.request.use((config) => {
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('token');
+api.interceptors.request.use(
+  (config) => {
+    const token = getAuthToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const message = error?.response?.data?.message;
+    if (status === 401 || status === 403) {
+      handleAuthErrorStatus(status, message);
+    }
+    return Promise.reject(error);
   }
-  return config;
-}, (error) => {
-  return Promise.reject(error);
-});
+);

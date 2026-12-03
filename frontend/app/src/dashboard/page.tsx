@@ -4,6 +4,7 @@ import { useState, useCallback, useRef } from 'react';
 import {
   Calendar,
   Download,
+  FileSpreadsheet,
   BarChart3,
   X,
   Ban,
@@ -12,11 +13,11 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useDashboard } from '@/hooks/useDashboard';
-import DashboardStats from './components/DashboardStats';
+import { dashboardService } from '@/services/dashboardService';
+import { userService } from '@/services/userService';
+import DashboardStats, { DashboardStatsData } from './components/DashboardStats';
+import ActivityChart from './components/ActivityChart';
 import RecentUsersTable from './components/RecentUsersTable';
-
-const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001/api';
-const API_URL = rawBaseUrl.replace(/\/+$/, '');
 
 type UserDetailData = {
   id: string | number;
@@ -32,6 +33,14 @@ type UserDetailData = {
     feature?: string;
     tagBg?: string;
   }[];
+};
+
+type FeatureItem = {
+  name: string;
+  val?: string | number;
+  percentage?: number;
+  count?: number;
+  color?: string;
 };
 
 const normalizeUserId = (rawId: unknown): string => {
@@ -63,11 +72,34 @@ const formatMonthLabel = (monthValue: string) => {
 
 export default function DashboardPage() {
   const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentMonthValue());
-  const [isDownloading, setIsDownloading] = useState<boolean>(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
+  const [isDownloadingCsv, setIsDownloadingCsv] = useState<boolean>(false);
   const monthInputRef = useRef<HTMLInputElement | null>(null);
 
-  const dashboardData: any = (useDashboard as any)(selectedMonth);
-  const { stats, features = [], recentUsers, isLoading } = dashboardData || {};
+  const {
+    stats,
+    chart = [],
+    features = [],
+    recentUsers = [],
+    isLoading,
+    error,
+  } = useDashboard(selectedMonth) as {
+    stats: DashboardStatsData & Record<string, unknown>;
+    chart: Record<string, unknown>[];
+    features: FeatureItem[];
+    recentUsers: Array<{
+      id: string | number;
+      name: string;
+      nama?: string;
+      email: string;
+      registerDate: string;
+      createdAt?: string;
+      created_at?: string;
+      status: 'Aktif' | 'Nonaktif';
+    }>;
+    isLoading: boolean;
+    error: string | null;
+  };
 
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [detailUser, setDetailUser] = useState<UserDetailData | null>(null);
@@ -95,14 +127,15 @@ export default function DashboardPage() {
     }
   };
 
-  const openDetailModal = useCallback(async (selected: any) => {
+  const openDetailModal = useCallback(async (selected: Record<string, unknown>) => {
     const cleanId = normalizeUserId(selected?.id ?? selected?.userId ?? selected?.user_id);
-    const initialName = selected?.name || selected?.nama || 'Pengguna';
-    const initialEmail = selected?.email || '-';
+    const initialName = String(selected?.name || selected?.nama || 'Pengguna');
+    const initialEmail = String(selected?.email || '-');
     const initialStatus: 'Aktif' | 'Nonaktif' =
       selected?.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif';
-    const initialRegisterDate =
-      selected?.registerDate || selected?.createdAt || selected?.created_at || '-';
+    const initialRegisterDate = String(
+      selected?.registerDate || selected?.createdAt || selected?.created_at || '-'
+    );
 
     setIsModalOpen(true);
     setDetailLoading(true);
@@ -118,31 +151,23 @@ export default function DashboardPage() {
       activities: [],
     });
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-
     try {
-      const res = await fetch(`${API_URL}/users/web/${encodeURIComponent(cleanId)}`, {
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        cache: 'no-store',
-      });
-
-      const resData = await res.json().catch(() => null);
-      if (!res.ok || !resData?.data) {
-        throw new Error(resData?.message || 'Gagal memuat detail pengguna');
+      const resData = await userService.getUserDetail(cleanId);
+      const d = (resData as { data?: Record<string, unknown> })?.data;
+      if (!d) {
+        throw new Error('Gagal memuat detail pengguna');
       }
 
-      const d = resData.data;
       setDetailUser({
-        id: d.id ?? cleanId,
-        name: d.name || d.nama || initialName,
-        email: d.email || initialEmail,
+        id: (d.id as string | number) ?? cleanId,
+        name: String(d.name || d.nama || initialName),
+        email: String(d.email || initialEmail),
         status: d.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
-        registerDate: d.registerDate || d.createdAt || d.created_at || initialRegisterDate,
-        joinedSince: d.joinedSince || 'Data akun aktif',
-        lastLogin: d.lastLogin || '-',
+        registerDate: String(
+          d.registerDate || d.createdAt || d.created_at || initialRegisterDate
+        ),
+        joinedSince: String(d.joinedSince || 'Data akun aktif'),
+        lastLogin: String(d.lastLogin || '-'),
         activities: Array.isArray(d.activities) ? d.activities : [],
       });
     } catch (err: unknown) {
@@ -169,29 +194,14 @@ export default function DashboardPage() {
     if (nextStatus === detailUser.status) return;
 
     setUpdatingStatus(true);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     const cleanId = normalizeUserId(detailUser.id);
 
     try {
-      const res = await fetch(
-        `${API_URL}/users/web/${encodeURIComponent(cleanId)}/status`,
-        {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({ status: nextStatus }),
-        }
-      );
-
-      const resData = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(resData?.message || 'Gagal memperbarui status pengguna');
-      }
-
+      const resData = await userService.updateUserStatus(cleanId, nextStatus);
       const finalStatus: 'Aktif' | 'Nonaktif' =
-        resData?.data?.status === 'Nonaktif' ? 'Nonaktif' : nextStatus;
+        (resData as { data?: { status?: string } })?.data?.status === 'Nonaktif'
+          ? 'Nonaktif'
+          : nextStatus;
 
       setDetailUser((prev) => (prev ? { ...prev, status: finalStatus } : prev));
     } catch (err: unknown) {
@@ -276,9 +286,23 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDownloadCsv = async () => {
+    if (isDownloadingCsv) return;
+    setIsDownloadingCsv(true);
+    try {
+      await dashboardService.downloadReport(selectedMonth);
+    } catch (err: unknown) {
+      alert(
+        err instanceof Error ? err.message : 'Gagal mengunduh laporan CSV.'
+      );
+    } finally {
+      setIsDownloadingCsv(false);
+    }
+  };
+
   const handleDownloadReport = async () => {
-    if (isDownloading) return;
-    setIsDownloading(true);
+    if (isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
 
     try {
       const { jsPDF } = await import('jspdf');
@@ -320,9 +344,12 @@ export default function DashboardPage() {
 
       const featureRows =
         Array.isArray(features) && features.length > 0
-          ? features.map((feat: any) => [
+          ? features.map((feat) => [
               String(feat.name ?? '-'),
-              String(feat.val ?? '-'),
+              String(
+                feat.val ??
+                  (feat.percentage !== undefined ? `${feat.percentage}%` : feat.count ?? '-')
+              ),
             ])
           : [['Belum ada data penggunaan fitur', '-']];
 
@@ -344,7 +371,7 @@ export default function DashboardPage() {
 
       const recentRows =
         Array.isArray(recentUsers) && recentUsers.length > 0
-          ? recentUsers.map((u: any) => [
+          ? recentUsers.map((u) => [
               String(u.name ?? u.nama ?? '-'),
               String(u.email ?? '-'),
               String(u.registerDate ?? u.createdAt ?? '-'),
@@ -362,11 +389,11 @@ export default function DashboardPage() {
       });
 
       doc.save(`laporan-dashboard-${selectedMonth}.pdf`);
-    } catch (error: any) {
-      console.error('Error unduh laporan PDF:', error);
-      alert(error?.message || 'Gagal mengunduh laporan PDF.');
+    } catch (err: unknown) {
+      console.error('Error unduh laporan PDF:', err);
+      alert(err instanceof Error ? err.message : 'Gagal mengunduh laporan PDF.');
     } finally {
-      setIsDownloading(false);
+      setIsDownloadingPdf(false);
     }
   };
 
@@ -374,13 +401,11 @@ export default function DashboardPage() {
 
   return (
     <>
-      {/* Page Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Dashboard</h1>
         </div>
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          {/* Filter Bulan */}
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
           <div className="relative">
             <button
               type="button"
@@ -403,44 +428,61 @@ export default function DashboardPage() {
             />
           </div>
 
-          {/* Tombol Unduh Laporan PDF */}
           <button
             type="button"
-            disabled={isDownloading}
+            disabled={isDownloadingCsv}
+            onClick={handleDownloadCsv}
+            className="flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-200 text-gray-700 font-semibold text-xs rounded-xl hover:bg-gray-50 transition cursor-pointer disabled:opacity-50"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+            <span>{isDownloadingCsv ? 'Mengunduh...' : 'Ekspor CSV'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isDownloadingPdf}
             onClick={handleDownloadReport}
             className="flex items-center gap-2 px-4 py-2 bg-amber-500 text-white font-semibold text-xs rounded-xl hover:bg-amber-600 transition cursor-pointer disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
-            <span>{isDownloading ? 'Mengunduh...' : 'Unduh Laporan'}</span>
+            <span>{isDownloadingPdf ? 'Mengunduh...' : 'Unduh PDF'}</span>
           </button>
         </div>
       </div>
 
-      {/* Stats Cards */}
+      {error && (
+        <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-600 font-medium">
+          {error}
+        </div>
+      )}
+
       <DashboardStats stats={stats} />
 
-      {/* Charts & Feature Usage Section */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Grafik Aktivitas Pengguna */}
-        <div className="lg:col-span-2 bg-white p-5 rounded-2xl border border-gray-200 shadow-xs">
-          <div className="flex justify-between items-center mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-gray-800">Aktivitas Pengguna</h3>
-              <p className="text-[11px] text-gray-400">Jumlah pengguna aktif per bulan</p>
+        {Array.isArray(chart) && chart.length > 0 ? (
+          <div className="lg:col-span-2">
+            <ActivityChart data={chart} />
+          </div>
+        ) : (
+          <div className="lg:col-span-2 bg-white p-5 rounded-2xl border border-gray-200 shadow-xs">
+            <div className="flex justify-between items-center mb-4">
+              <div>
+                <h3 className="text-sm font-bold text-gray-800">Aktivitas Pengguna</h3>
+                <p className="text-[11px] text-gray-400">Jumlah pengguna aktif per bulan</p>
+              </div>
+              <span className="text-xs font-semibold px-2.5 py-1 bg-amber-50 text-amber-600 rounded-lg">
+                Tahun {selectedYear}
+              </span>
             </div>
-            <span className="text-xs font-semibold px-2.5 py-1 bg-amber-50 text-amber-600 rounded-lg">
-              Tahun {selectedYear}
-            </span>
+            <div className="h-64 flex flex-col items-center justify-center bg-gray-50 rounded-xl border border-dashed border-gray-200 text-xs text-gray-400 gap-2">
+              <BarChart3 className="w-8 h-8 text-gray-300" />
+              <span>
+                {isLoading ? 'Memuat data aktivitas pengguna...' : 'Belum ada data aktivitas pengguna.'}
+              </span>
+            </div>
           </div>
-          <div className="h-64 flex flex-col items-center justify-center bg-gray-50 rounded-xl border border-dashed border-gray-200 text-xs text-gray-400 gap-2">
-            <BarChart3 className="w-8 h-8 text-gray-300" />
-            <span>
-              {isLoading ? 'Memuat data aktivitas pengguna...' : 'Belum ada data aktivitas pengguna.'}
-            </span>
-          </div>
-        </div>
+        )}
 
-        {/* Penggunaan Fitur */}
         <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col justify-between">
           <div>
             <h3 className="text-sm font-bold text-gray-800 mb-1">Penggunaan Fitur</h3>
@@ -453,34 +495,50 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="space-y-3 text-xs">
-              {features.map((feat: any, i: number) => (
-                <div key={i}>
-                  <div className="flex justify-between font-semibold mb-1 text-gray-700">
-                    <span>{feat.name}</span>
-                    <span>{feat.val}</span>
+              {features.map((feat, i) => {
+                const rawPct =
+                  feat.percentage ??
+                  (typeof feat.val === 'string' ? parseFloat(feat.val) : feat.val) ??
+                  feat.count ??
+                  0;
+                const pctNumber = Math.min(100, Math.max(0, Number(rawPct) || 0));
+                const displayVal =
+                  feat.val ??
+                  (feat.percentage !== undefined
+                    ? `${feat.percentage}%`
+                    : `${feat.count ?? 0}`);
+                const colorVal = String(feat.color || '#f59e0b');
+                const isBgClass = colorVal.startsWith('bg-');
+
+                return (
+                  <div key={feat.name || i}>
+                    <div className="flex justify-between font-semibold mb-1 text-gray-700">
+                      <span>{feat.name}</span>
+                      <span>{displayVal}</span>
+                    </div>
+                    <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
+                      <div
+                        className={`${isBgClass ? colorVal : ''} h-full rounded-full`}
+                        style={{
+                          width: `${pctNumber}%`,
+                          ...(isBgClass ? {} : { backgroundColor: colorVal }),
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                    <div className={`${feat.color} h-full rounded-full`} style={{ width: feat.val }} />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
           <div />
         </div>
       </div>
 
-      {/* Recent Users Table Component */}
       <RecentUsersTable
         users={recentUsers}
-        {...({
-          onSelectUser: openDetailModal,
-          onDetailClick: openDetailModal,
-          onViewDetail: openDetailModal,
-        } as any)}
+        onSelectUser={(user) => openDetailModal(user as unknown as Record<string, unknown>)}
       />
 
-      {/* Detail User Modal */}
       {isModalOpen && detailUser && (
         <div
           className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
@@ -490,7 +548,6 @@ export default function DashboardPage() {
             className="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-5 sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4 pb-5 border-b border-gray-100">
               <div>
                 <h2 className="text-xl font-bold text-gray-800">Detail Pengguna</h2>
@@ -539,7 +596,6 @@ export default function DashboardPage() {
               </div>
             ) : null}
 
-            {/* Top Section: Avatar Card & User Info Card */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 my-6">
               <div className="lg:col-span-5 bg-gray-50/70 rounded-2xl border border-gray-200 p-5 flex flex-col items-center justify-center text-center">
                 <div className="relative mb-3">
@@ -641,7 +697,6 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Bottom Section: Activity Log */}
             <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5">
               <div className="mb-4">
                 <h3 className="font-bold text-gray-800 text-sm">Riwayat Aktivitas</h3>
