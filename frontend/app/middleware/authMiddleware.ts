@@ -1,11 +1,30 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+const PROTECTED_PREFIXES = [
+  '/dashboard',
+  '/pengguna',
+  '/kategori',
+  '/fitur',
+  '/pengaturan',
+  '/verifikasi-ai',
+  '/audit-logs',
+  '/notifikasi',
+  '/src/',
+];
+
 export function handleAuthMiddleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get('token')?.value;
 
-  if (pathname.startsWith('/dashboard') && !token) {
+  const isProtected = PROTECTED_PREFIXES.some(
+    (prefix) =>
+      pathname === prefix ||
+      pathname.startsWith(`${prefix}/`) ||
+      pathname.startsWith(prefix)
+  );
+
+  if (isProtected && !token) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 

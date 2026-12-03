@@ -1,8 +1,12 @@
 'use client';
 
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, FormEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import IconPicker from './IconPicker';
+import {
+  categoryService,
+  normalizeCategoryType,
+} from '@/services/categoryService';
 
 type Category = {
   id: string;
@@ -18,28 +22,21 @@ interface EditCategoryModalProps {
   onSuccess: () => void;
 }
 
-const API_BASE_URL = 'http://localhost:5001/api/categories/web';
-
 export default function EditCategoryModal({
   isOpen,
   category,
   onClose,
   onSuccess,
 }: EditCategoryModalProps) {
-  const [name, setName] = useState('');
-  const [type, setType] = useState('Pengeluaran');
-  const [selectedIcon, setSelectedIcon] = useState('utensils');
+  const [name, setName] = useState(() => category?.name || '');
+  const [type, setType] = useState<'expense' | 'income'>(() =>
+    normalizeCategoryType(category?.type || 'expense')
+  );
+  const [selectedIcon, setSelectedIcon] = useState(
+    () => category?.icon || 'utensils'
+  );
   const [isPending, setIsPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-
-  useEffect(() => {
-    if (category) {
-      setName(category.name || '');
-      setType(category.type || 'Pengeluaran');
-      setSelectedIcon(category.icon || 'utensils');
-      setErrorMessage('');
-    }
-  }, [category]);
 
   if (!isOpen || !category) return null;
 
@@ -54,36 +51,19 @@ export default function EditCategoryModal({
 
     setIsPending(true);
     try {
-      const token =
-        typeof window !== 'undefined'
-          ? localStorage.getItem('token') || localStorage.getItem('accessToken')
-          : null;
-
-      const res = await fetch(`${API_BASE_URL}/${category.id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          name: name.trim(),
-          type,
-          icon: selectedIcon || 'utensils',
-        }),
+      await categoryService.updateWebCategory(category.id, {
+        name: name.trim(),
+        type,
+        icon: selectedIcon || 'utensils',
       });
-
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        setErrorMessage(data.message || 'Gagal memperbarui kategori.');
-        return;
-      }
 
       onSuccess();
       onClose();
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Error updating category:', err);
-      setErrorMessage('Terjadi kesalahan saat menghubungi server.');
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Gagal memperbarui kategori.'
+      );
     } finally {
       setIsPending(false);
     }
@@ -132,12 +112,12 @@ export default function EditCategoryModal({
               <select
                 name="type"
                 value={type}
-                onChange={(e) => setType(e.target.value)}
+                onChange={(e) => setType(e.target.value as 'expense' | 'income')}
                 required
                 className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 pr-10 text-xs text-gray-800 shadow-xs focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 bg-white appearance-none cursor-pointer"
               >
-                <option value="Pengeluaran">Pengeluaran</option>
-                <option value="Pemasukan">Pemasukan</option>
+                <option value="expense">Pengeluaran</option>
+                <option value="income">Pemasukan</option>
               </select>
               <div className="absolute inset-y-0 right-3 flex items-center pointer-events-none text-gray-400">
                 <ChevronDown className="w-4 h-4" />

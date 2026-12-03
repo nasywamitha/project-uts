@@ -2,6 +2,7 @@
 
 import { GoogleLogin, CredentialResponse } from '@react-oauth/google';
 import { api } from '@/lib/axios';
+import { clearAuthStorage } from '@/lib/api';
 
 interface GoogleLoginButtonProps {
   onError: (message: string) => void;
@@ -21,21 +22,51 @@ export default function GoogleLoginButton({ onError }: GoogleLoginButtonProps) {
         token: credentialResponse.credential,
       });
 
-      const authToken = response.data.token;
-      if (authToken) {
-        localStorage.setItem('token', authToken);
-        document.cookie = `token=${authToken}; path=/; max-age=86400; SameSite=Lax`;
+      const authToken = response.data?.token;
+      const userData = response.data?.user;
 
-        if (response.data.user) {
-          localStorage.setItem('user', JSON.stringify(response.data.user));
-        }
-
-        window.location.href = '/dashboard';
-      } else {
+      if (!authToken) {
         onError('Token tidak ditemukan dari server.');
+        return;
       }
-    } catch (err: any) {
-      onError(err.response?.data?.message || 'Login dengan Google gagal.');
+
+      const role = String(userData?.role || '').trim();
+      if (role && role.toLowerCase() !== 'admin') {
+        clearAuthStorage();
+        onError('Akses ditolak. Hanya akun admin yang diizinkan masuk.');
+        return;
+      }
+
+      localStorage.setItem('token', authToken);
+      document.cookie = `token=${authToken}; path=/; max-age=86400; SameSite=Lax`;
+
+      if (userData) {
+        const resolvedName = userData.name || userData.nama || '';
+        const resolvedEmail = userData.email || '';
+        const resolvedRole = role || 'admin';
+
+        localStorage.setItem(
+          'user',
+          JSON.stringify({
+            ...userData,
+            name: resolvedName,
+            nama: resolvedName,
+            email: resolvedEmail,
+            role: resolvedRole,
+          })
+        );
+        localStorage.setItem('userName', resolvedName);
+        localStorage.setItem('userEmail', resolvedEmail);
+        localStorage.setItem('userRole', resolvedRole);
+      }
+
+      window.dispatchEvent(new Event('auth-updated'));
+      window.location.href = '/dashboard';
+    } catch (err: unknown) {
+      const maybeAxios = err as { response?: { data?: { message?: string } } };
+      onError(
+        maybeAxios?.response?.data?.message || 'Login dengan Google gagal.'
+      );
     }
   };
 

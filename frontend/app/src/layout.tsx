@@ -1,5 +1,6 @@
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import AdminGuard from '@/components/layout/AdminGuard';
 
 export default function DashboardLayout({
   children,
@@ -11,7 +12,7 @@ export default function DashboardLayout({
       <Sidebar />
       <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8 bg-white">
         <Header />
-        {children}
+        <AdminGuard>{children}</AdminGuard>
       </main>
     </div>
   );

@@ -3,7 +3,7 @@
 import Image, { StaticImageData } from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { FolderTree, LucideIcon } from 'lucide-react';
+import { FolderTree, Bot, ScrollText, LucideIcon } from 'lucide-react';
 import dashboardIcon from '../assets/Windows 11.png';
 import usersIcon from '../assets/User.png';
 import featureUsageIcon from '../assets/Reducing Churn.png';
@@ -22,6 +22,8 @@ const menuItems: MenuItem[] = [
   { name: 'Pengguna', href: '/pengguna', image: usersIcon },
   { name: 'Kategori', href: '/kategori', icon: FolderTree },
   { name: 'Penggunaan Fitur', href: '/fitur', image: featureUsageIcon },
+  { name: 'Verifikasi AI', href: '/verifikasi-ai', icon: Bot },
+  { name: 'Audit Log', href: '/audit-logs', icon: ScrollText },
   { name: 'Pengaturan', href: '/pengaturan', image: settingsIcon },
 ];
 
@@ -47,7 +49,10 @@ export default function Sidebar() {
         </div>
         <nav className="space-y-1">
           {menuItems.map((item) => {
-            const isActive = pathname === item.href;
+            const isActive =
+              pathname === item.href ||
+              pathname.startsWith(`${item.href}/`) ||
+              pathname === `/src${item.href}`;
             const IconComponent = item.icon;
 
             return (

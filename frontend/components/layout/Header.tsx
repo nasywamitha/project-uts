@@ -1,29 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, FormEvent } from 'react';
 import { Bell, Check, UserPlus, ShieldAlert, Info, Search, LogOut, Settings } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { settingsService } from '@/services/settingsService';
+import { logoutAdmin } from '@/services/authService';
+import {
+  notificationService,
+  NotificationItem,
+  NotifType,
+} from '@/services/notificationService';
+import { clearAuthStorage } from '@/lib/api';
 
-type NotifType = 'user' | 'security' | 'system';
-
-interface NotificationItem {
-  id: string | number;
-  title: string;
-  desc: string;
-  time: string;
-  isRead: boolean;
-  type?: NotifType;
-  link?: string;
-}
-
-const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001/api';
-const API_URL = rawBaseUrl.replace(/\/+$/, '');
 const POLL_INTERVAL_MS = 15000;
 const READ_IDS_STORAGE_KEY = 'uku_read_notification_ids';
-
-const DEFAULT_NOTIFICATIONS: NotificationItem[] = [];
 
 const getReadIdsFromStorage = (): Set<string> => {
   if (typeof window === 'undefined') return new Set();
@@ -41,7 +33,7 @@ const saveReadIdsToStorage = (ids: Set<string>) => {
   try {
     localStorage.setItem(READ_IDS_STORAGE_KEY, JSON.stringify(Array.from(ids)));
   } catch {
-    // Abaikan jika storage tidak tersedia
+    // Ignore storage quota errors
   }
 };
 
@@ -57,10 +49,12 @@ const getNotifVisual = (type?: NotifType) => {
 };
 
 export default function Header() {
-  const { user } = useAuth() as { user: any };
+  const { user } = useAuth();
+  const router = useRouter();
 
+  const [searchTerm, setSearchTerm] = useState('');
   const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(DEFAULT_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [loadingLogout, setLoadingLogout] = useState(false);
   const [profileFallback, setProfileFallback] = useState<{
@@ -75,9 +69,10 @@ export default function Header() {
     let active = true;
     settingsService
       .getProfile()
-      .then((res: any) => {
+      .then((res: unknown) => {
         if (!active) return;
-        const data = res?.data || res;
+        const obj = res as { data?: Record<string, string> } & Record<string, string>;
+        const data = obj?.data || obj;
         if (data) {
           setProfileFallback({
             name: data.name || data.nama,
@@ -87,7 +82,7 @@ export default function Header() {
         }
       })
       .catch(() => {
-        // Biarkan pakai data dari useAuth bila endpoint profil belum merespons
+        // Fallback to useAuth data
       });
 
     return () => {
@@ -96,57 +91,40 @@ export default function Header() {
   }, []);
 
   const fetchRealtimeNotifications = useCallback(async () => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     const readIds = getReadIdsFromStorage();
-
     try {
-      const res = await fetch(`${API_URL}/notifications`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        cache: 'no-store',
-      });
-
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      const json = await res.json();
-      const list = Array.isArray(json) ? json : json?.data || [];
-
-      if (Array.isArray(list)) {
-        const mapped: NotificationItem[] = list.map((item: any, idx: number) => {
-          const id = item.id ?? `notif-${idx}`;
-          const isAlreadyRead = Boolean(item.isRead ?? item.is_read) || readIds.has(String(id));
-          return {
-            id,
-            title: item.title || item.judul || 'Notifikasi Baru',
-            desc: item.desc || item.deskripsi || item.message || '',
-            time: item.time || item.waktu || 'Baru saja',
-            isRead: isAlreadyRead,
-            type: item.type || 'system',
-            link: item.link || '/notifikasi',
-          };
-        });
-        setNotifications(mapped);
-        return;
-      }
+      const list = await notificationService.getNotifications();
+      setNotifications(
+        list.map((item) => ({
+          ...item,
+          isRead: item.isRead || readIds.has(item.id),
+        }))
+      );
     } catch {
-      // Pertahankan daftar dari state/database tanpa menyisipkan dummy
+      setNotifications((prev) =>
+        prev.map((item) => ({
+          ...item,
+          isRead: item.isRead || readIds.has(item.id),
+        }))
+      );
     }
-
-    setNotifications((prev) =>
-      prev.map((item) => ({
-        ...item,
-        isRead: item.isRead || readIds.has(String(item.id)),
-      }))
-    );
   }, []);
 
   useEffect(() => {
-    fetchRealtimeNotifications();
+    let active = true;
+    const readIds = getReadIdsFromStorage();
+    notificationService
+      .getNotifications()
+      .then((list) => {
+        if (!active) return;
+        setNotifications(
+          list.map((item) => ({
+            ...item,
+            isRead: item.isRead || readIds.has(item.id),
+          }))
+        );
+      })
+      .catch(() => {});
 
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -164,62 +142,46 @@ export default function Header() {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
+      active = false;
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [fetchRealtimeNotifications]);
 
-  const markItemAsRead = async (id: string | number) => {
+  const markItemAsRead = async (id: string) => {
     const readIds = getReadIdsFromStorage();
-    readIds.add(String(id));
+    readIds.add(id);
     saveReadIdsToStorage(readIds);
 
     setNotifications((prev) =>
       prev.map((item) => (item.id === id ? { ...item, isRead: true } : item))
     );
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     try {
-      await fetch(`${API_URL}/notifications/${encodeURIComponent(String(id))}/read`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-      });
+      await notificationService.markAsRead(id);
     } catch {
-      // Abaikan jika endpoint PATCH belum tersedia di backend
+      // Optional endpoint on backend
     }
   };
 
   const handleMarkAllRead = async () => {
     const readIds = getReadIdsFromStorage();
-    notifications.forEach((item) => readIds.add(String(item.id)));
+    notifications.forEach((item) => readIds.add(item.id));
     saveReadIdsToStorage(readIds);
 
     setNotifications((prev) => prev.map((item) => ({ ...item, isRead: true })));
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     try {
-      await fetch(`${API_URL}/notifications/read-all`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-      });
+      await notificationService.markAllAsRead();
     } catch {
-      // Abaikan jika endpoint PATCH belum tersedia di backend
+      // Optional endpoint on backend
     }
   };
 
-  const displayName =
-    user?.name || user?.nama || profileFallback?.name || 'Admin';
-  const displayEmail =
-    user?.email || profileFallback?.email || '-';
-  const displayRole =
-    user?.role || profileFallback?.role || 'Admin';
+  const displayName = user?.name || profileFallback?.name || 'Admin';
+  const displayEmail = user?.email || profileFallback?.email || '-';
+  const displayRole = user?.role || profileFallback?.role || 'Admin';
 
   const getInitials = (name: string) => {
     const clean = (name || 'Admin').trim();
@@ -232,43 +194,39 @@ export default function Header() {
       .substring(0, 2);
   };
 
+  const handleGlobalSearch = (e: FormEvent) => {
+    e.preventDefault();
+    const q = searchTerm.trim();
+    router.push(q ? `/pengguna?search=${encodeURIComponent(q)}` : '/pengguna');
+  };
+
   const handleLogout = async () => {
     setLoadingLogout(true);
     try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-      });
+      await logoutAdmin();
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
-      localStorage.removeItem('token');
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('user');
-      localStorage.removeItem('userName');
-      localStorage.removeItem('userEmail');
-      localStorage.removeItem('userRole');
-
-      document.cookie = 'token=; path=/; max-age=0; SameSite=Lax';
+      clearAuthStorage();
       window.location.href = '/login';
     }
   };
 
   return (
     <header className="flex justify-between items-center gap-2 sm:gap-4 mb-6 sm:mb-8 relative z-40">
-      {/* Input Pencarian Global Header */}
-      <div className="relative w-32 sm:w-72 lg:w-96 shrink">
+      <form onSubmit={handleGlobalSearch} className="relative w-32 sm:w-72 lg:w-96 shrink">
         <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
         <input
           type="text"
-          placeholder="Cari transaksi, pengguna, data..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="Cari pengguna, nama, atau email..."
           suppressHydrationWarning
           className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-amber-500"
         />
-      </div>
+      </form>
 
-      {/* Notifikasi & Profil Admin */}
       <div className="flex items-center gap-2 sm:gap-4 relative shrink-0">
-        {/* Tombol Lonceng Notifikasi */}
         <div className="relative">
           <button
             type="button"
@@ -290,7 +248,6 @@ export default function Header() {
             )}
           </button>
 
-          {/* Dropdown Menu Notifikasi */}
           {isNotifOpen && (
             <div className="absolute right-0 mt-3 w-[min(20rem,calc(100vw-5rem))] bg-white rounded-2xl border border-gray-200 shadow-xl z-50 overflow-hidden">
               <div className="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
@@ -300,23 +257,26 @@ export default function Header() {
                     {unreadCount} Baru
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleMarkAllRead}
-                  className="text-[11px] text-amber-600 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  <Check className="w-3 h-3" /> Tandai Dibaca
-                </button>
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleMarkAllRead}
+                    className="text-[11px] text-amber-600 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Check className="w-3 h-3" /> Tandai Dibaca
+                  </button>
+                )}
               </div>
 
               <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">
                 {notifications.length === 0 ? (
                   <div className="p-6 text-center text-xs text-gray-400">
-                    Belum ada notifikasi dari database.
+                    Belum ada notifikasi terbaru.
                   </div>
                 ) : (
-                  notifications.map((item) => {
-                    const { icon: Icon, color } = getNotifVisual(item.type);
+                  notifications.slice(0, 6).map((item) => {
+                    const visual = getNotifVisual(item.type);
+                    const Icon = visual.icon;
                     return (
                       <Link
                         key={item.id}
@@ -329,13 +289,17 @@ export default function Header() {
                           !item.isRead ? 'bg-amber-50/20' : ''
                         }`}
                       >
-                        <div className={`p-2 rounded-xl h-fit ${color}`}>
+                        <div className={`p-2 rounded-xl h-fit ${visual.color}`}>
                           <Icon className="w-4 h-4" />
                         </div>
-                        <div className="flex-1">
-                          <p className="text-xs font-bold text-gray-800">{item.title}</p>
-                          <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">{item.desc}</p>
-                          <span className="text-[10px] text-gray-400 mt-1.5 block">{item.time}</span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold text-gray-800 truncate">{item.title}</p>
+                          <p className="text-[11px] text-gray-500 mt-0.5 leading-snug line-clamp-2">
+                            {item.desc}
+                          </p>
+                          <span className="text-[10px] text-gray-400 mt-1.5 block">
+                            {item.time}
+                          </span>
                         </div>
                       </Link>
                     );
@@ -354,7 +318,6 @@ export default function Header() {
           )}
         </div>
 
-        {/* Profil Admin & Dropdown Logout */}
         <div className="relative">
           <button
             type="button"

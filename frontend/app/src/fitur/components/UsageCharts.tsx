@@ -15,39 +15,64 @@ import {
   LabelList,
 } from 'recharts';
 
-export default function UsageCharts({ data }: { data: any }) {
+type BarItem = { name: string; count: number; color: string };
+type PieItem = { name: string; percentage: number; color: string };
+
+type UsageChartsData = {
+  barChart?: BarItem[];
+  pieChart?: PieItem[];
+  totalActivities?: number;
+  topFeatureNote?: string;
+} | null;
+
+export default function UsageCharts({
+  data,
+  isLoading = false,
+}: {
+  data: UsageChartsData;
+  isLoading?: boolean;
+}) {
   const [activeFilter, setActiveFilter] = useState<'Bulan Ini' | 'Pekan Ini'>('Bulan Ini');
 
-  const hasBarData = Array.isArray(data?.barChart) && data.barChart.length > 0;
-  const hasPieData = Array.isArray(data?.pieChart) && data.pieChart.length > 0;
+  const barChart = data?.barChart ?? [];
+  const pieChart = data?.pieChart ?? [];
+  const hasBarData = Array.isArray(barChart) && barChart.length > 0;
+  const hasPieData = Array.isArray(pieChart) && pieChart.length > 0;
   const totalActivities = data?.totalActivities ?? 0;
   const topFeatureNote =
-    data?.topFeatureNote || 'Fitur pencatatan menyumbang volume interaksi harian terbesar (+28%)';
+    data?.topFeatureNote ||
+    'Fitur pencatatan menyumbang volume interaksi harian terbesar';
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
-      {/* Grafik Batang */}
       <div className="min-w-0 bg-white p-4 sm:p-6 rounded-2xl border border-gray-200 shadow-xs flex flex-col justify-between">
         <div>
           <div className="flex justify-between items-start mb-2">
             <div>
               <h3 className="font-bold text-gray-800 text-sm">Jumlah Penggunaan Fitur</h3>
-              <p className="text-xs text-gray-400 mt-0.5">Frekuensi eksekusi fitur inti per 30 hari</p>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Frekuensi eksekusi fitur inti
+              </p>
             </div>
-            {/* Tombol Toggle Bulan Ini / Pekan Ini */}
             <div className="bg-gray-100 p-1 rounded-xl flex items-center text-xs font-semibold">
               <button
+                type="button"
                 onClick={() => setActiveFilter('Bulan Ini')}
                 className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                  activeFilter === 'Bulan Ini' ? 'bg-white text-gray-800 shadow-xs' : 'text-gray-400'
+                  activeFilter === 'Bulan Ini'
+                    ? 'bg-white text-gray-800 shadow-xs'
+                    : 'text-gray-400'
                 }`}
               >
                 Bulan Ini
               </button>
               <button
+                type="button"
                 onClick={() => setActiveFilter('Pekan Ini')}
                 className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                  activeFilter === 'Pekan Ini' ? 'bg-white text-gray-800 shadow-xs' : 'text-gray-400'
+                  activeFilter === 'Pekan Ini'
+                    ? 'bg-white text-gray-800 shadow-xs'
+                    : 'text-gray-400'
                 }`}
               >
                 Pekan Ini
@@ -58,18 +83,17 @@ export default function UsageCharts({ data }: { data: any }) {
           <div className="h-64 w-full mt-4">
             {hasBarData ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.barChart} margin={{ top: 25, right: 10, left: -20, bottom: 0 }}>
+                <BarChart data={barChart} margin={{ top: 25, right: 10, left: -20, bottom: 0 }}>
                   <XAxis dataKey="name" stroke="#9ca3af" fontSize={11} tickLine={false} axisLine={false} />
                   <YAxis stroke="#9ca3af" fontSize={11} tickLine={false} axisLine={false} />
                   <Tooltip cursor={{ fill: 'transparent' }} />
                   <Bar dataKey="count" radius={[6, 6, 0, 0]} barSize={32}>
-                    {/* Menampilkan angka di atas masing-masing batang */}
                     <LabelList
                       dataKey="count"
                       position="top"
                       style={{ fontSize: '11px', fontWeight: 'bold', fill: '#374151' }}
                     />
-                    {data.barChart.map((entry: any, index: number) => (
+                    {barChart.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Bar>
@@ -78,7 +102,11 @@ export default function UsageCharts({ data }: { data: any }) {
             ) : (
               <div className="h-full w-full flex flex-col items-center justify-center bg-gray-50/70 rounded-xl border border-dashed border-gray-200 text-gray-400">
                 <BarChart3 className="w-6 h-6 mb-1.5 text-gray-300" />
-                <p className="text-xs">Belum ada data penggunaan fitur.</p>
+                <p className="text-xs">
+                  {isLoading
+                    ? 'Memuat data penggunaan fitur...'
+                    : 'Belum ada data penggunaan fitur.'}
+                </p>
               </div>
             )}
           </div>
@@ -93,13 +121,20 @@ export default function UsageCharts({ data }: { data: any }) {
             ></span>
             {hasBarData ? topFeatureNote : 'Belum ada aktivitas fitur yang dimulai.'}
           </p>
-          <button className="text-amber-600 font-bold hover:underline cursor-pointer">
+          <button
+            type="button"
+            onClick={() => {
+              document
+                .getElementById('usage-table-section')
+                ?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="text-amber-600 font-bold hover:underline cursor-pointer"
+          >
             Lihat Rincian Harian
           </button>
         </div>
       </div>
 
-      {/* Grafik Lingkaran (Pie Chart) */}
       <div className="min-w-0 bg-white p-4 sm:p-6 rounded-2xl border border-gray-200 shadow-xs flex flex-col justify-between">
         <div>
           <div className="flex justify-between items-start mb-2">
@@ -107,9 +142,9 @@ export default function UsageCharts({ data }: { data: any }) {
               <h3 className="font-bold text-gray-800 text-sm">Persentase Penggunaan Fitur</h3>
               <p className="text-xs text-gray-400 mt-0.5">Proporsi total aktivitas tercatat</p>
             </div>
-            <button className="text-gray-400 hover:text-gray-600 cursor-pointer">
+            <span className="text-gray-400">
               <MoreVertical className="w-4 h-4" />
-            </button>
+            </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 items-center my-4">
@@ -118,13 +153,13 @@ export default function UsageCharts({ data }: { data: any }) {
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={data.pieChart}
+                      data={pieChart}
                       innerRadius={55}
                       outerRadius={75}
                       paddingAngle={3}
                       dataKey="percentage"
                     >
-                      {data.pieChart.map((entry: any, index: number) => (
+                      {pieChart.map((entry, index) => (
                         <Cell key={`cell-pie-${index}`} fill={entry.color} />
                       ))}
                     </Pie>
@@ -143,7 +178,7 @@ export default function UsageCharts({ data }: { data: any }) {
 
             <div className="space-y-1.5 sm:pl-2">
               {hasPieData ? (
-                data.pieChart.map((item: any) => (
+                pieChart.map((item) => (
                   <div key={item.name} className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
                       <span
@@ -157,7 +192,9 @@ export default function UsageCharts({ data }: { data: any }) {
                 ))
               ) : (
                 <p className="text-xs text-gray-400 text-center sm:text-left">
-                  Belum ada proporsi fitur untuk ditampilkan.
+                  {isLoading
+                    ? 'Memuat proporsi fitur...'
+                    : 'Belum ada proporsi fitur untuk ditampilkan.'}
                 </p>
               )}
             </div>
@@ -168,7 +205,7 @@ export default function UsageCharts({ data }: { data: any }) {
           <span className="text-gray-500 font-medium">Diversifikasi Fitur</span>
           {hasPieData ? (
             <span className="text-indigo-600 font-bold bg-indigo-50 px-2.5 py-1 rounded-lg">
-              Kategori Sehat ({data.pieChart.length} modul aktif)
+              Kategori Sehat ({pieChart.length} modul aktif)
             </span>
           ) : (
             <span className="text-gray-500 font-semibold bg-gray-200/70 px-2.5 py-1 rounded-lg">
