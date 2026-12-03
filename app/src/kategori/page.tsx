@@ -5,6 +5,12 @@ import CategoryForm from './components/CategoryForm';
 import EditCategoryModal from './components/EditCategoryModal';
 import DeleteCategoryModal from './components/DeleteCategoryModal';
 import { iconMap } from '@/lib/iconMap';
+import {
+  categoryService,
+  CategoryType,
+  formatCategoryTypeLabel,
+  normalizeCategoryType,
+} from '@/services/categoryService';
 import { Plus, FolderTree } from 'lucide-react';
 
 type Category = {
@@ -14,59 +20,42 @@ type Category = {
   type: string;
 };
 
-const API_BASE_URL = 'http://localhost:5001/api/categories/web';
-
 export default function CategoryPage() {
-  const [activeTab, setActiveTab] = useState<'Pengeluaran' | 'Pemasukan'>('Pengeluaran');
+  const [activeTab, setActiveTab] = useState<CategoryType>('expense');
   const [categories, setCategories] = useState<Category[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
 
-  const getAuthHeaders = (): Record<string, string> => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('token') || localStorage.getItem('accessToken')
-        : null;
-
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   const fetchCategories = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
     try {
-      const res = await fetch(
-        `${API_BASE_URL}?type=${encodeURIComponent(activeTab)}`,
-        {
-          headers: getAuthHeaders(),
-        }
-      );
+      const data = await categoryService.getWebCategories(activeTab);
+      const rawList = Array.isArray(data?.data)
+        ? data.data
+        : Array.isArray(data)
+          ? data
+          : [];
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        console.error('Gagal mengambil kategori:', res.status, errData);
-        setCategories([]);
-        return;
-      }
-
-      const data = await res.json();
-      const formattedCategories: Category[] = Array.isArray(data.data)
-        ? data.data.map((item: any) => ({
-            id: String(item.id),
-            name: String(item.name ?? ''),
-            icon: String(item.icon ?? 'utensils'),
-            type: String(item.type ?? ''),
-          }))
-        : [];
+      const formattedCategories: Category[] = rawList.map((item: any) => ({
+        id: String(item.id),
+        name: String(item.name ?? ''),
+        icon: String(item.icon ?? 'utensils'),
+        type: normalizeCategoryType(String(item.type ?? activeTab)),
+      }));
 
       setCategories(formattedCategories);
-    } catch (error) {
-      console.error('Error fetching categories:', error);
+    } catch (err: any) {
+      console.error('Error fetching categories:', err);
+      setError(err?.message || 'Gagal memuat kategori.');
       setCategories([]);
+    } finally {
+      setIsLoading(false);
     }
   }, [activeTab]);
 
@@ -77,30 +66,26 @@ export default function CategoryPage() {
   const confirmDelete = async () => {
     if (!selectedCategory) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/${selectedCategory.id}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders(),
-      });
-
-      if (res.ok) {
-        setIsDeleteModalOpen(false);
-        setSelectedCategory(null);
-        fetchCategories();
-      } else {
-        alert('Gagal menghapus kategori.');
-      }
-    } catch (error) {
-      console.error('Error deleting category:', error);
-      alert('Terjadi kesalahan pada server.');
+      await categoryService.deleteWebCategory(selectedCategory.id);
+      setIsDeleteModalOpen(false);
+      setSelectedCategory(null);
+      fetchCategories();
+    } catch (err: any) {
+      console.error('Error deleting category:', err);
+      alert(err?.message || 'Gagal menghapus kategori.');
     }
   };
+
+  const activeLabel = formatCategoryTypeLabel(activeTab);
 
   return (
     <>
       <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Kategori Keuangan</h1>
-          <p className="text-xs text-gray-400 mt-1">Kelola kategori yang tersedia di aplikasi.</p>
+          <p className="text-xs text-gray-400 mt-1">
+            Kelola kategori yang tersedia di aplikasi.
+          </p>
         </div>
         <button
           type="button"
@@ -112,21 +97,27 @@ export default function CategoryPage() {
         </button>
       </div>
 
+      {error && (
+        <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-600 font-medium">
+          {error}
+        </div>
+      )}
+
       <div className="flex w-full sm:w-fit gap-2 mb-6 bg-gray-100 p-1 rounded-xl">
         <button
           type="button"
-          onClick={() => setActiveTab('Pengeluaran')}
+          onClick={() => setActiveTab('expense')}
           className={`flex-1 sm:flex-none px-4 sm:px-5 py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
-            activeTab === 'Pengeluaran' ? 'bg-amber-500 text-white' : 'text-gray-500'
+            activeTab === 'expense' ? 'bg-amber-500 text-white' : 'text-gray-500'
           }`}
         >
           Pengeluaran
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('Pemasukan')}
+          onClick={() => setActiveTab('income')}
           className={`flex-1 sm:flex-none px-4 sm:px-5 py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
-            activeTab === 'Pemasukan' ? 'bg-amber-500 text-white' : 'text-gray-500'
+            activeTab === 'income' ? 'bg-amber-500 text-white' : 'text-gray-500'
           }`}
         >
           Pemasukan
@@ -135,8 +126,12 @@ export default function CategoryPage() {
 
       <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 mb-4">
         <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 bg-red-500 rounded-full"></span>
-          <h2 className="font-bold text-gray-800 text-sm">Kategori {activeTab}</h2>
+          <span
+            className={`w-2.5 h-2.5 rounded-full ${
+              activeTab === 'expense' ? 'bg-red-500' : 'bg-emerald-500'
+            }`}
+          ></span>
+          <h2 className="font-bold text-gray-800 text-sm">Kategori {activeLabel}</h2>
           <span className="bg-red-100 text-red-600 text-xs font-bold px-2 py-0.5 rounded-full">
             {categories.length} Kategori
           </span>
@@ -155,50 +150,64 @@ export default function CategoryPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {categories.map((item) => {
-              const IconComponent = iconMap[item.icon];
-              return (
-                <tr key={item.id} className="hover:bg-gray-50/60">
-                  <td className="p-4 pl-6 font-bold text-gray-800">{item.name}</td>
-                  <td className="p-4 text-center">
-                    <div className="w-9 h-9 bg-amber-100/70 text-amber-600 rounded-xl inline-flex items-center justify-center">
-                      {IconComponent ? (
-                        <IconComponent className="w-5 h-5" />
-                      ) : (
-                        <FolderTree className="w-4 h-4" />
-                      )}
-                    </div>
-                  </td>
-                  <td className="p-4 text-center">
-                    <span className="bg-indigo-50 text-indigo-500 px-3 py-1 rounded-full text-xs font-medium inline-block">
-                      {item.type}
-                    </span>
-                  </td>
-                  <td className="p-4 text-right pr-6 space-x-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingCategory(item);
-                        setIsEditModalOpen(true);
-                      }}
-                      className="text-xs font-semibold text-gray-500 hover:text-amber-600 cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategory(item);
-                        setIsDeleteModalOpen(true);
-                      }}
-                      className="text-xs font-semibold text-red-500 hover:text-red-700 cursor-pointer"
-                    >
-                      Hapus
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
+            {isLoading ? (
+              <tr>
+                <td colSpan={4} className="p-6 text-center text-xs text-gray-400">
+                  Memuat daftar kategori...
+                </td>
+              </tr>
+            ) : categories.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="p-6 text-center text-xs text-gray-400">
+                  Belum ada kategori {activeLabel.toLowerCase()}.
+                </td>
+              </tr>
+            ) : (
+              categories.map((item) => {
+                const IconComponent = iconMap[item.icon];
+                return (
+                  <tr key={item.id} className="hover:bg-gray-50/60">
+                    <td className="p-4 pl-6 font-bold text-gray-800">{item.name}</td>
+                    <td className="p-4 text-center">
+                      <div className="w-9 h-9 bg-amber-100/70 text-amber-600 rounded-xl inline-flex items-center justify-center">
+                        {IconComponent ? (
+                          <IconComponent className="w-5 h-5" />
+                        ) : (
+                          <FolderTree className="w-4 h-4" />
+                        )}
+                      </div>
+                    </td>
+                    <td className="p-4 text-center">
+                      <span className="bg-indigo-50 text-indigo-500 px-3 py-1 rounded-full text-xs font-medium inline-block">
+                        {formatCategoryTypeLabel(item.type)}
+                      </span>
+                    </td>
+                    <td className="p-4 text-right pr-6 space-x-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCategory(item);
+                          setIsEditModalOpen(true);
+                        }}
+                        className="text-xs font-semibold text-gray-500 hover:text-amber-600 cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory(item);
+                          setIsDeleteModalOpen(true);
+                        }}
+                        className="text-xs font-semibold text-red-500 hover:text-red-700 cursor-pointer"
+                      >
+                        Hapus
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
@@ -214,6 +223,7 @@ export default function CategoryPage() {
               ✕
             </button>
             <CategoryForm
+              defaultType={activeTab}
               onSuccess={() => {
                 setIsAddModalOpen(false);
                 fetchCategories();

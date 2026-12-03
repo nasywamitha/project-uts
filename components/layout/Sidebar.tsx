@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { FolderTree } from 'lucide-react';
+import { FolderTree, Bot, ScrollText } from 'lucide-react';
 import dashboardIcon from '../assets/Windows 11.png';
 import usersIcon from '../assets/User.png';
 import featureUsageIcon from '../assets/Reducing Churn.png';
@@ -15,6 +15,8 @@ const menuItems = [
   { name: 'Pengguna', href: '/pengguna', image: usersIcon },
   { name: 'Kategori', href: '/kategori', icon: FolderTree },
   { name: 'Penggunaan Fitur', href: '/fitur', image: featureUsageIcon },
+  { name: 'Verifikasi AI', href: '/verifikasi-ai', icon: Bot },
+  { name: 'Audit Log', href: '/audit-logs', icon: ScrollText },
   { name: 'Pengaturan', href: '/pengaturan', image: settingsIcon },
 ];
 
@@ -26,9 +28,7 @@ export default function Sidebar() {
       <div>
         <div className="flex bg-amber-300 rounded-xl items-center justify-center lg:justify-start gap-2 px-1 lg:px-3 py-2 mb-6">
           <div className="text-white rounded-xl shrink-0">
-            <Image src={Logo}
-              alt="UKu Logo"
-              className="w-8 h-8" />
+            <Image src={Logo} alt="UKu Logo" className="w-8 h-8" />
           </div>
           <div className="hidden lg:block gap-0">
             <span className="font-bold text-2xl text-white">U</span>
@@ -37,13 +37,15 @@ export default function Sidebar() {
           </div>
         </div>
 
-
         <div className="hidden lg:block text-xs font-semibold text-gray-400 px-3 mb-2 uppercase tracking-wider">
           Menu Utama
         </div>
         <nav className="space-y-1">
           {menuItems.map((item) => {
-            const isActive = pathname === item.href;
+            const isActive =
+              pathname === item.href ||
+              pathname.startsWith(`${item.href}/`) ||
+              pathname === `/src${item.href}`;
             return (
               <Link
                 key={item.name}
@@ -55,10 +57,10 @@ export default function Sidebar() {
                     : 'text-gray-600 hover:bg-gray-50'
                 } justify-center lg:justify-start`}
               >
-                {'image' in item ? (
-                  <Image src={item.image!} alt="" className="w-5 h-5 object-contain" />
+                {'image' in item && item.image ? (
+                  <Image src={item.image} alt="" className="w-5 h-5 object-contain" />
                 ) : (
-                  <item.icon className="w-5 h-5" />
+                  item.icon && <item.icon className="w-5 h-5" />
                 )}
                 <span className="hidden lg:inline">{item.name}</span>
               </Link>

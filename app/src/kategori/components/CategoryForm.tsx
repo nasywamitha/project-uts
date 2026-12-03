@@ -3,16 +3,19 @@
 import { useState, FormEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import IconPicker from './IconPicker';
+import { categoryService, CategoryType } from '@/services/categoryService';
 
 interface CategoryFormProps {
+  defaultType?: CategoryType;
   onSuccess?: () => void;
 }
 
-const API_URL = 'http://localhost:5001/api/categories/web';
-
-export default function CategoryForm({ onSuccess }: CategoryFormProps) {
+export default function CategoryForm({
+  defaultType = 'expense',
+  onSuccess,
+}: CategoryFormProps) {
   const [name, setName] = useState('');
-  const [type, setType] = useState('');
+  const [type, setType] = useState<string>(defaultType);
   const [selectedIcon, setSelectedIcon] = useState('utensils');
   const [isPending, setIsPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -28,38 +31,19 @@ export default function CategoryForm({ onSuccess }: CategoryFormProps) {
 
     setIsPending(true);
     try {
-      const token =
-        typeof window !== 'undefined'
-          ? localStorage.getItem('token') || localStorage.getItem('accessToken')
-          : null;
-
-      const res = await fetch(API_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          name: name.trim(),
-          type,
-          icon: selectedIcon || 'utensils',
-        }),
+      await categoryService.createWebCategory({
+        name: name.trim(),
+        type,
+        icon: selectedIcon || 'utensils',
       });
 
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        setErrorMessage(data.message || 'Gagal menyimpan kategori.');
-        return;
-      }
-
       setName('');
-      setType('');
+      setType(defaultType);
       setSelectedIcon('utensils');
       onSuccess?.();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error creating category:', err);
-      setErrorMessage('Terjadi kesalahan saat menghubungi server.');
+      setErrorMessage(err?.message || 'Gagal menyimpan kategori.');
     } finally {
       setIsPending(false);
     }
@@ -69,7 +53,9 @@ export default function CategoryForm({ onSuccess }: CategoryFormProps) {
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
         <h2 className="text-base font-bold text-gray-800">Tambah Kategori Baru</h2>
-        <p className="text-xs text-gray-400 mt-0.5">Masukkan nama, tipe, dan ikon kategori keuangan.</p>
+        <p className="text-xs text-gray-400 mt-0.5">
+          Masukkan nama, tipe, dan ikon kategori keuangan.
+        </p>
       </div>
 
       {errorMessage && (
@@ -78,7 +64,6 @@ export default function CategoryForm({ onSuccess }: CategoryFormProps) {
         </div>
       )}
 
-      {/* Input Nama Kategori */}
       <div className="space-y-1.5">
         <label className="block text-xs font-bold text-gray-700">Nama Kategori</label>
         <input
@@ -92,7 +77,6 @@ export default function CategoryForm({ onSuccess }: CategoryFormProps) {
         />
       </div>
 
-      {/* Pilihan Tipe Kategori */}
       <div className="space-y-1.5">
         <label className="block text-xs font-bold text-gray-700">Tipe Kategori</label>
         <div className="relative">
@@ -104,8 +88,8 @@ export default function CategoryForm({ onSuccess }: CategoryFormProps) {
             className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 pr-10 text-xs text-gray-800 shadow-xs focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 bg-white appearance-none cursor-pointer"
           >
             <option value="" disabled>Pilih Tipe Kategori</option>
-            <option value="Pemasukan">Pemasukan</option>
-            <option value="Pengeluaran">Pengeluaran</option>
+            <option value="income">Pemasukan</option>
+            <option value="expense">Pengeluaran</option>
           </select>
           <div className="absolute inset-y-0 right-3 flex items-center pointer-events-none text-gray-400">
             <ChevronDown className="w-4 h-4" />
@@ -113,13 +97,11 @@ export default function CategoryForm({ onSuccess }: CategoryFormProps) {
         </div>
       </div>
 
-      {/* Pilihan Ikon Kategori */}
       <div className="space-y-1.5">
         <label className="block text-xs font-bold text-gray-700">Ikon Kategori</label>
         <IconPicker value={selectedIcon} onChange={setSelectedIcon} />
       </div>
 
-      {/* Tombol Submit */}
       <button
         type="submit"
         disabled={isPending}

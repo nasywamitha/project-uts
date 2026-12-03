@@ -1,30 +1,88 @@
-import { api } from '@/lib/axios';
+import { apiFetch } from '@/lib/api';
 
-// Contoh fungsi untuk menambah kategori baru ke backend Express
-export const createCategory = async (categoryData: { name: string; type: string; icon: string }) => {
-  const response = await fetch('/api/categories', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(categoryData),
-  });
+export type CategoryType = 'expense' | 'income';
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || 'Gagal menambahkan kategori');
-  }
-  return data;
-};
+export interface CategoryPayload {
+  name: string;
+  type: CategoryType | string;
+  icon: string;
+}
 
-// Mengambil kategori berdasarkan tipe (Pengeluaran / Pemasukan)
-export const getCategoriesByType = async (type: string) => {
-  const response = await api.get(`/categories?type=${type}`);
-  return response.data;
-};
+export function normalizeCategoryType(type: string): CategoryType {
+  const lower = String(type || '').trim().toLowerCase();
+  if (lower === 'income' || lower === 'pemasukan') return 'income';
+  return 'expense';
+}
 
-// Menghapus kategori berdasarkan ID
-export const deleteCategoryById = async (id: string) => {
-  const response = await api.delete(`/categories/${id}`);
-  return response.data;
+export function formatCategoryTypeLabel(type: string): string {
+  return normalizeCategoryType(type) === 'income' ? 'Pemasukan' : 'Pengeluaran';
+}
+
+export const categoryService = {
+  getWebCategories: async (type?: CategoryType | string) => {
+    const query = type
+      ? `?type=${encodeURIComponent(normalizeCategoryType(type))}`
+      : '';
+    return apiFetch<any>(`/categories/web${query}`);
+  },
+
+  createWebCategory: async (payload: CategoryPayload) => {
+    return apiFetch<any>('/categories/web', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        type: normalizeCategoryType(payload.type),
+      }),
+    });
+  },
+
+  updateWebCategory: async (id: string | number, payload: CategoryPayload) => {
+    return apiFetch<any>(`/categories/web/${encodeURIComponent(String(id))}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        ...payload,
+        type: normalizeCategoryType(payload.type),
+      }),
+    });
+  },
+
+  deleteWebCategory: async (id: string | number) => {
+    return apiFetch<any>(`/categories/web/${encodeURIComponent(String(id))}`, {
+      method: 'DELETE',
+    });
+  },
+
+  // Master kategori mobile (/api/categories)
+  getCategoriesByType: async (type?: CategoryType | string) => {
+    const query = type
+      ? `?type=${encodeURIComponent(normalizeCategoryType(type))}`
+      : '';
+    return apiFetch<any>(`/categories${query}`);
+  },
+
+  createCategory: async (payload: CategoryPayload) => {
+    return apiFetch<any>('/categories', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        type: normalizeCategoryType(payload.type),
+      }),
+    });
+  },
+
+  updateCategory: async (id: string | number, payload: CategoryPayload) => {
+    return apiFetch<any>(`/categories/${encodeURIComponent(String(id))}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        ...payload,
+        type: normalizeCategoryType(payload.type),
+      }),
+    });
+  },
+
+  deleteCategoryById: async (id: string | number) => {
+    return apiFetch<any>(`/categories/${encodeURIComponent(String(id))}`, {
+      method: 'DELETE',
+    });
+  },
 };

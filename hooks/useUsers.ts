@@ -1,72 +1,121 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { User, UserStats } from '@/types/user';
 import { userService } from '@/services/userService';
 
-export function useUsers() {
+const AVATAR_COLORS = [
+  'bg-amber-100 text-amber-700',
+  'bg-indigo-100 text-indigo-600',
+  'bg-blue-100 text-blue-600',
+  'bg-emerald-100 text-emerald-600',
+  'bg-purple-100 text-purple-600',
+];
+
+export function useUsers(initialSearch = '') {
   const [users, setUsers] = useState<User[]>([]);
   const [stats, setStats] = useState<UserStats>({
     total: 0,
     active: 0,
     inactive: 0,
-    thisMonth: 0,
+    thisMonth: '+0',
   });
   const [filter, setFilter] = useState<'Semua' | 'Aktif' | 'Nonaktif'>('Semua');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
+  const [sort, setSort] = useState<'desc' | 'asc'>('desc');
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    userService.getAllUsers()
-      .then((resData) => {
-        const formattedData = (resData.data || []).map((item: any, index: number) => ({
+    setSearchQuery(initialSearch);
+    setDebouncedSearch(initialSearch);
+  }, [initialSearch]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const fetchUsers = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const resData = await userService.getAllUsers({
+        search: debouncedSearch || undefined,
+        status: filter !== 'Semua' ? filter : undefined,
+        sort,
+      });
+
+      const rawList = Array.isArray(resData?.data)
+        ? resData.data
+        : Array.isArray(resData)
+          ? resData
+          : [];
+
+      const formattedData: User[] = rawList.map((item: any, index: number) => {
+        const displayName = item.nama || item.name || 'Tanpa Nama';
+        const rawDate = item.registerDate || item.created_at || item.createdAt;
+        let formattedDate = '-';
+        if (rawDate) {
+          const parsed = new Date(rawDate);
+          formattedDate = Number.isNaN(parsed.getTime())
+            ? String(rawDate)
+            : parsed.toLocaleDateString('id-ID', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              });
+        }
+
+        return {
           id: item.id,
           no: index + 1,
-          name: item.nama || item.name || 'Tanpa Nama',
+          name: displayName,
           email: item.email || '-',
-          status: item.status || 'Aktif',
-          registerDate: item.created_at 
-            ? new Date(item.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
-            : '-',
-          initials: (item.nama || item.name || 'U').substring(0, 2).toUpperCase(),
-          avatarBg: 'bg-amber-100 text-amber-700',
-        }));
+          role: item.role || 'user',
+          status: item.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+          registerDate: formattedDate,
+          initials: displayName.substring(0, 2).toUpperCase(),
+          avatarBg: AVATAR_COLORS[index % AVATAR_COLORS.length],
+        };
+      });
 
-        setUsers(formattedData);
-        
-        // Ambil data statistik dari backend, jika tidak ada/kosong set ke 0
-        if (resData.stats) {
-          setStats({
-            total: resData.stats.totalTerdaftar ?? resData.stats.total ?? 0,
-            active: resData.stats.penggunaAktif ?? resData.stats.active ?? 0,
-            inactive: resData.stats.penggunaNonaktif ?? resData.stats.inactive ?? 0,
-            thisMonth: `+${resData.stats.pendaftarBulanIni ?? 0}`,
-          });
-        }
-      })
-      .catch((err) => {
-        console.error('Error fetching users:', err);
-        // Jika gagal koneksi/backend kosong, set statistik jadi 0
-        setStats({ total: 0, active: 0, inactive: 0, thisMonth: '+0' });
-      })
-      .finally(() => setIsLoading(false));
-  }, []);
+      setUsers(formattedData);
 
-  const filteredUsers = useMemo(() => {
-    return users.filter((u) => {
-      const matchesFilter = filter === 'Semua' ? true : u.status === filter;
-      const matchesSearch = 
-        (u.name || '').toLowerCase().includes(searchQuery.toLowerCase()) || 
-        (u.email || '').toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesFilter && matchesSearch;
-    });
-  }, [users, filter, searchQuery]);
+      if (resData?.stats) {
+        setStats({
+          total: resData.stats.totalTerdaftar ?? resData.stats.total ?? 0,
+          active: resData.stats.penggunaAktif ?? resData.stats.active ?? 0,
+          inactive: resData.stats.penggunaNonaktif ?? resData.stats.inactive ?? 0,
+          thisMonth: `+${resData.stats.pendaftarBulanIni ?? resData.stats.thisMonth ?? 0}`,
+        });
+      }
+    } catch (err: any) {
+      console.error('Error fetching users:', err);
+      setError(err?.message || 'Gagal mengambil data pengguna.');
+      setUsers([]);
+      setStats({ total: 0, active: 0, inactive: 0, thisMonth: '+0' });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [debouncedSearch, filter, sort]);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [fetchUsers]);
 
   return {
-    users: filteredUsers,
+    users,
     stats,
     filter,
     setFilter,
     searchQuery,
     setSearchQuery,
+    sort,
+    setSort,
     isLoading,
+    error,
+    refetch: fetchUsers,
   };
 }

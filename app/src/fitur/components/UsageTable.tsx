@@ -1,8 +1,17 @@
 'use client';
 
+import { useState } from 'react';
 import { SlidersHorizontal, Receipt, PieChart as PieChartIcon, Wallet, PiggyBank, Bot } from 'lucide-react';
 
-export default function UsageTable({ details }: { details: any[] }) {
+export default function UsageTable({
+  details,
+  isLoading = false,
+}: {
+  details?: any[];
+  isLoading?: boolean;
+}) {
+  const [statusFilter, setStatusFilter] = useState<string>('Semua');
+
   const renderIcon = (type: string) => {
     switch (type) {
       case 'receipt': return <Receipt className="w-4 h-4" />;
@@ -14,16 +23,37 @@ export default function UsageTable({ details }: { details: any[] }) {
     }
   };
 
+  const list = Array.isArray(details) ? details : [];
+  const statuses = ['Semua', ...Array.from(new Set(list.map((d) => String(d.status || '')).filter(Boolean)))];
+  const filtered =
+    statusFilter === 'Semua'
+      ? list
+      : list.filter((item) => String(item.status || '') === statusFilter);
+
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-4 sm:p-6">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
         <div>
-          <h3 className="font-bold text-gray-800 text-sm">Rincian Pertumbuhan Fitur (Month over Month)</h3>
-          <p className="text-xs text-gray-400 mt-0.5">Tingkat retensi, jam puncak operasional, dan pertumbuhan performa fitur</p>
+          <h3 className="font-bold text-gray-800 text-sm">Rincian Pertumbuhan Fitur</h3>
+          <p className="text-xs text-gray-400 mt-0.5">
+            Tingkat penggunaan dan status performa setiap modul aplikasi
+          </p>
         </div>
-        <button className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-100">
-          <SlidersHorizontal className="w-3.5 h-3.5" /> Filter Status
-        </button>
+        <div className="flex items-center gap-2">
+          <SlidersHorizontal className="w-3.5 h-3.5 text-gray-400" />
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter Status Fitur"
+            className="px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-600 focus:outline-none cursor-pointer"
+          >
+            {statuses.map((st) => (
+              <option key={st} value={st}>
+                {st === 'Semua' ? 'Semua Status' : st}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="overflow-x-auto">
@@ -36,27 +66,41 @@ export default function UsageTable({ details }: { details: any[] }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {details?.map((item: any) => (
-              <tr key={item.id} className="hover:bg-gray-50/60">
-                <td className="p-4 pl-4">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.iconBg}`}>
-                      {renderIcon(item.iconType)}
-                    </div>
-                    <div>
-                      <p className="font-bold text-gray-800 text-xs">{item.name}</p>
-                      <p className="text-[11px] text-gray-400">{item.desc}</p>
-                    </div>
-                  </div>
-                </td>
-                <td className="p-4 font-bold text-gray-800">{item.usage}</td>
-                <td className="p-4 text-center pr-4">
-                  <span className={`px-3 py-1 rounded-full text-[11px] font-bold inline-block ${item.statusBg}`}>
-                    {item.status}
-                  </span>
+            {isLoading ? (
+              <tr>
+                <td colSpan={3} className="text-center p-6 text-gray-400">
+                  Memuat rincian fitur...
                 </td>
               </tr>
-            ))}
+            ) : filtered.length === 0 ? (
+              <tr>
+                <td colSpan={3} className="text-center p-6 text-gray-400">
+                  Belum ada data rincian fitur.
+                </td>
+              </tr>
+            ) : (
+              filtered.map((item: any) => (
+                <tr key={item.id || item.name} className="hover:bg-gray-50/60">
+                  <td className="p-4 pl-4">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.iconBg || 'bg-amber-50 text-amber-600'}`}>
+                        {renderIcon(item.iconType)}
+                      </div>
+                      <div>
+                        <p className="font-bold text-gray-800 text-xs">{item.name}</p>
+                        <p className="text-[11px] text-gray-400">{item.desc}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="p-4 font-bold text-gray-800">{item.usage}</td>
+                  <td className="p-4 text-center pr-4">
+                    <span className={`px-3 py-1 rounded-full text-[11px] font-bold inline-block ${item.statusBg || 'bg-gray-100 text-gray-600'}`}>
+                      {item.status}
+                    </span>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>

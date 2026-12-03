@@ -15,7 +15,13 @@ import {
   LabelList,
 } from 'recharts';
 
-export default function UsageCharts({ data }: { data: any }) {
+export default function UsageCharts({
+  data,
+  isLoading = false,
+}: {
+  data: any;
+  isLoading?: boolean;
+}) {
   const [activeFilter, setActiveFilter] = useState<'Bulan Ini' | 'Pekan Ini'>('Bulan Ini');
 
   const hasBarData = Array.isArray(data?.barChart) && data.barChart.length > 0;
@@ -78,7 +84,9 @@ export default function UsageCharts({ data }: { data: any }) {
             ) : (
               <div className="h-full w-full flex flex-col items-center justify-center bg-gray-50/70 rounded-xl border border-dashed border-gray-200 text-gray-400">
                 <BarChart3 className="w-6 h-6 mb-1.5 text-gray-300" />
-                <p className="text-xs">Belum ada data penggunaan fitur.</p>
+                <p className="text-xs">
+                  {isLoading ? 'Memuat data penggunaan fitur...' : 'Belum ada data penggunaan fitur.'}
+                </p>
               </div>
             )}
           </div>
@@ -93,7 +101,13 @@ export default function UsageCharts({ data }: { data: any }) {
             ></span>
             {hasBarData ? topFeatureNote : 'Belum ada aktivitas fitur yang dimulai.'}
           </p>
-          <button className="text-amber-600 font-bold hover:underline cursor-pointer">
+          <button
+            type="button"
+            onClick={() => {
+              document.getElementById('usage-table-section')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="text-amber-600 font-bold hover:underline cursor-pointer"
+          >
             Lihat Rincian Harian
           </button>
         </div>
