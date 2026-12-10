@@ -31,6 +31,7 @@ export default function FeatureUsagePage() {
   const [error, setError] = useState<string | null>(null);
 
   const [month, setMonth] = useState<string>(getCurrentMonthStr);
+  const [selectedDate, setSelectedDate] = useState<string>('');
   const [range, setRange] = useState<'month' | 'week'>('month');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
@@ -40,6 +41,7 @@ export default function FeatureUsagePage() {
       try {
         const resData = await featureService.getUsageStats({
           month,
+          date: selectedDate || undefined,
           range,
           status: statusFilter,
         });
@@ -56,7 +58,7 @@ export default function FeatureUsagePage() {
         if (!silent) setIsLoading(false);
       }
     },
-    [month, range, statusFilter]
+    [month, selectedDate, range, statusFilter]
   );
 
   useEffect(() => {
@@ -93,7 +95,8 @@ export default function FeatureUsagePage() {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `statistik-fitur-${month}-${range}.csv`;
+    const periodSuffix = selectedDate || month || 'all';
+    link.download = `statistik-fitur-${periodSuffix}-${range}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -107,7 +110,10 @@ export default function FeatureUsagePage() {
         canExport={Boolean(data?.details?.length)}
         month={month}
         onMonthChange={setMonth}
+        selectedDate={selectedDate}
+        onDateChange={setSelectedDate}
         onRefresh={() => loadStats(false)}
+        isRefreshing={isLoading}
       />
 
       {error && (

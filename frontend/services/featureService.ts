@@ -4,6 +4,7 @@ export type FeatureUsageParams =
   | string
   | {
       month?: string;
+      date?: string;
       range?: 'month' | 'week' | string;
       status?: string;
     };
@@ -19,6 +20,9 @@ export const featureService = {
     } else if (params && typeof params === 'object') {
       if (params.month?.trim()) {
         searchParams.set('month', params.month.trim());
+      }
+      if (params.date?.trim()) {
+        searchParams.set('date', params.date.trim());
       }
       if (params.range?.trim()) {
         searchParams.set('range', params.range.trim());
