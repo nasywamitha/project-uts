@@ -21,14 +21,33 @@ type DetailItem = {
   statusBg?: string;
 };
 
+export interface UsageTableProps {
+  details?: DetailItem[];
+  isLoading?: boolean;
+  statusFilter?: string;
+  onStatusFilterChange?: (status: string) => void;
+  statusOptions?: string[];
+}
+
 export default function UsageTable({
   details,
   isLoading = false,
-}: {
-  details?: DetailItem[];
-  isLoading?: boolean;
-}) {
-  const [statusFilter, setStatusFilter] = useState<string>('Semua');
+  statusFilter,
+  onStatusFilterChange,
+  statusOptions,
+}: UsageTableProps) {
+  const [localStatusFilter, setLocalStatusFilter] = useState<string>('ALL');
+
+  const activeFilter =
+    statusFilter !== undefined ? statusFilter : localStatusFilter;
+
+  const handleFilterChange = (nextValue: string) => {
+    if (onStatusFilterChange) {
+      onStatusFilterChange(nextValue);
+    } else {
+      setLocalStatusFilter(nextValue);
+    }
+  };
 
   const renderIcon = (type?: string) => {
     switch (type) {
@@ -48,14 +67,31 @@ export default function UsageTable({
   };
 
   const list = Array.isArray(details) ? details : [];
-  const statuses = [
-    'Semua',
-    ...Array.from(new Set(list.map((d) => String(d.status || '')).filter(Boolean))),
-  ];
+
+  const derivedStatuses = Array.from(
+    new Set([
+      ...(statusOptions ?? []),
+      ...list.map((d) => String(d.status || '').trim()).filter(Boolean),
+    ])
+  );
+
+  if (
+    activeFilter &&
+    activeFilter !== 'ALL' &&
+    activeFilter !== 'Semua' &&
+    !derivedStatuses.includes(activeFilter)
+  ) {
+    derivedStatuses.push(activeFilter);
+  }
+
   const filtered =
-    statusFilter === 'Semua'
+    !activeFilter || activeFilter === 'ALL' || activeFilter === 'Semua'
       ? list
-      : list.filter((item) => String(item.status || '') === statusFilter);
+      : list.filter(
+          (item) =>
+            String(item.status || '').toLowerCase() ===
+            activeFilter.toLowerCase()
+        );
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-4 sm:p-6">
@@ -71,14 +107,15 @@ export default function UsageTable({
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="w-3.5 h-3.5 text-gray-400" />
           <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            value={activeFilter}
+            onChange={(e) => handleFilterChange(e.target.value)}
             aria-label="Filter Status Fitur"
             className="px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-600 focus:outline-none cursor-pointer"
           >
-            {statuses.map((st) => (
+            <option value="ALL">Semua Status</option>
+            {derivedStatuses.map((st) => (
               <option key={st} value={st}>
-                {st === 'Semua' ? 'Semua Status' : st}
+                {st}
               </option>
             ))}
           </select>
@@ -120,7 +157,9 @@ export default function UsageTable({
                         {renderIcon(item.iconType)}
                       </div>
                       <div>
-                        <p className="font-bold text-gray-800 text-xs">{item.name}</p>
+                        <p className="font-bold text-gray-800 text-xs">
+                          {item.name}
+                        </p>
                         <p className="text-[11px] text-gray-400">{item.desc}</p>
                       </div>
                     </div>

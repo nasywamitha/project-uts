@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { featureService } from '@/services/featureService';
 import UsageHeader from './components/UsageHeader';
 import UsageCharts from './components/UsageCharts';
@@ -23,37 +23,55 @@ type FeatureUsageData = {
   }>;
 };
 
+const getCurrentMonthStr = () => new Date().toISOString().slice(0, 7);
+
 export default function FeatureUsagePage() {
   const [data, setData] = useState<FeatureUsageData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    featureService
-      .getUsageStats()
-      .then((resData) => {
-        if (!active) return;
+  const [month, setMonth] = useState<string>(getCurrentMonthStr);
+  const [range, setRange] = useState<'month' | 'week'>('month');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+
+  const loadStats = useCallback(
+    async (silent = false) => {
+      if (!silent) setIsLoading(true);
+      try {
+        const resData = await featureService.getUsageStats({
+          month,
+          range,
+          status: statusFilter,
+        });
         setData((resData as FeatureUsageData) || null);
         setError(null);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
+      } catch (err: unknown) {
         console.error('Gagal memuat data statistik fitur:', err);
         setError(
           err instanceof Error
             ? err.message
             : 'Gagal memuat data statistik fitur.'
         );
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
+      } finally {
+        if (!silent) setIsLoading(false);
+      }
+    },
+    [month, range, statusFilter]
+  );
 
-    return () => {
-      active = false;
-    };
-  }, []);
+  useEffect(() => {
+    loadStats(false);
+  }, [loadStats]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadStats(true);
+      }
+    }, 20000);
+
+    return () => window.clearInterval(interval);
+  }, [loadStats]);
 
   const handleExportCsv = () => {
     const rows = Array.isArray(data?.details) ? data.details : [];
@@ -75,7 +93,7 @@ export default function FeatureUsagePage() {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `statistik-fitur-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `statistik-fitur-${month}-${range}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -87,6 +105,9 @@ export default function FeatureUsagePage() {
       <UsageHeader
         onExport={handleExportCsv}
         canExport={Boolean(data?.details?.length)}
+        month={month}
+        onMonthChange={setMonth}
+        onRefresh={() => loadStats(false)}
       />
 
       {error && (
@@ -95,10 +116,20 @@ export default function FeatureUsagePage() {
         </div>
       )}
 
-      <UsageCharts data={data} isLoading={isLoading} />
+      <UsageCharts
+        data={data}
+        isLoading={isLoading}
+        range={range}
+        onRangeChange={setRange}
+      />
 
       <div id="usage-table-section">
-        <UsageTable details={data?.details} isLoading={isLoading} />
+        <UsageTable
+          details={data?.details}
+          isLoading={isLoading}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
+        />
       </div>
     </>
   );
