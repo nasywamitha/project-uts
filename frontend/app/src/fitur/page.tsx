@@ -103,11 +103,86 @@ export default function FeatureUsagePage() {
     window.URL.revokeObjectURL(url);
   };
 
+  const handleExportPdf = () => {
+    const rows = Array.isArray(data?.details) ? data.details : [];
+    const periodLabel = selectedDate
+      ? `Tanggal: ${selectedDate}`
+      : month
+        ? `Bulan: ${month}`
+        : 'Semua Periode';
+
+    const escapeHtml = (val: unknown) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const tableRowsHtml = rows
+      .map(
+        (r) => `
+          <tr>
+            <td>${escapeHtml(r.name)}</td>
+            <td>${escapeHtml(r.desc || '-')}</td>
+            <td style="text-align:right;">${escapeHtml(r.usage ?? 0)}</td>
+            <td>${escapeHtml(r.status || '-')}</td>
+          </tr>
+        `
+      )
+      .join('');
+
+    const printWindow = window.open('', '_blank', 'width=900,height=650');
+    if (!printWindow) {
+      window.print();
+      return;
+    }
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html lang="id">
+        <head>
+          <meta charset="utf-8" />
+          <title>Statistik Penggunaan Fitur - ${escapeHtml(periodLabel)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 24px; color: #1f2937; }
+            h1 { margin: 0 0 6px; font-size: 20px; }
+            p { margin: 0 0 16px; font-size: 12px; color: #6b7280; }
+            table { width: 100%; border-collapse: collapse; font-size: 12px; }
+            th, td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; }
+            th { background: #f9fafb; font-weight: 600; }
+          </style>
+        </head>
+        <body>
+          <h1>Statistik Penggunaan Fitur</h1>
+          <p>Periode: ${escapeHtml(periodLabel)} | Total Aktivitas: ${escapeHtml(data?.totalActivities ?? 0)}</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Nama Fitur</th>
+                <th>Deskripsi</th>
+                <th style="text-align:right;">Penggunaan</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tableRowsHtml || '<tr><td colspan="4" style="text-align:center;">Tidak ada data</td></tr>'}
+            </tbody>
+          </table>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
+  };
+
   return (
     <>
       <UsageHeader
         onExport={handleExportCsv}
         canExport={Boolean(data?.details?.length)}
+        onExportPdf={handleExportPdf}
+        canExportPdf={Boolean(data?.details?.length)}
         month={month}
         onMonthChange={setMonth}
         selectedDate={selectedDate}

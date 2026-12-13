@@ -6,6 +6,8 @@ import { Calendar, Download, RefreshCw, X } from 'lucide-react';
 export interface UsageHeaderProps {
   onExport?: () => void;
   canExport?: boolean;
+  onExportPdf?: () => void;
+  canExportPdf?: boolean;
   month?: string;
   onMonthChange?: (month: string) => void;
   selectedDate?: string;
@@ -34,6 +36,8 @@ function formatShortMonthLabel(monthStr?: string): string {
 export default function UsageHeader({
   onExport,
   canExport = false,
+  onExportPdf,
+  canExportPdf,
   month,
   onMonthChange,
   selectedDate = '',
@@ -97,6 +101,8 @@ export default function UsageHeader({
     ? `Tanggal: ${selectedDate}`
     : `Bulan Ini (${formatShortMonthLabel(activeMonthStr)})`;
 
+  const isPdfEnabled = canExportPdf !== undefined ? canExportPdf : canExport;
+
   return (
     <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4 mb-6">
       <div>
@@ -113,9 +119,9 @@ export default function UsageHeader({
           <button
             type="button"
             onClick={() => setOpenPicker((prev) => !prev)}
-            className="flex items-center justify-center gap-2 px-3.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-50 transition cursor-pointer"
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer"
           >
-            <Calendar className="w-4 h-4 text-gray-400 shrink-0" />
+            <Calendar className="w-4 h-4 text-gray-500 shrink-0" />
             <span>{buttonLabel}</span>
           </button>
 
@@ -221,7 +227,7 @@ export default function UsageHeader({
             type="button"
             onClick={onRefresh}
             disabled={isRefreshing}
-            className="flex items-center justify-center gap-2 px-3.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-50 transition cursor-pointer disabled:opacity-50"
+            className="flex items-center justify-center gap-2 px-3.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer disabled:opacity-50"
           >
             <RefreshCw
               className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`}
@@ -234,9 +240,20 @@ export default function UsageHeader({
           type="button"
           onClick={onExport}
           disabled={!canExport}
-          className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-50 transition cursor-pointer disabled:opacity-50"
+          className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer disabled:opacity-50"
         >
-          <Download className="w-4 h-4" /> Ekspor CSV
+          <Download className="w-4 h-4 text-gray-500" />
+          <span>Ekspor CSV</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onExportPdf}
+          disabled={!isPdfEnabled || !onExportPdf}
+          className="flex items-center justify-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
+        >
+          <Download className="w-4 h-4 text-white" />
+          <span>Unduh PDF</span>
         </button>
       </div>
     </div>
