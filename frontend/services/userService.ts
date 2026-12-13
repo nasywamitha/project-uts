@@ -7,6 +7,13 @@ export interface GetWebUsersParams {
   sort?: 'asc' | 'desc';
 }
 
+export interface CreateWebUserPayload {
+  nama: string;
+  email: string;
+  whatsapp?: string;
+  password: string;
+}
+
 export const userService = {
   getAllUsers: async (params?: GetWebUsersParams): Promise<UsersResponse> => {
     const query = new URLSearchParams();
@@ -18,6 +25,16 @@ export const userService = {
 
     const qs = query.toString();
     return apiFetch<UsersResponse>(`/users/web${qs ? `?${qs}` : ''}`);
+  },
+
+  createUser: async (payload: CreateWebUserPayload) => {
+    return apiFetch<unknown>('/users/web', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        role: 'user',
+      }),
+    });
   },
 
   getUserDetail: async (id: string | number) => {

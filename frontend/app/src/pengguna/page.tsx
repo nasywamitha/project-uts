@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import { useUsers } from '@/hooks/useUsers';
 import { userService } from '@/services/userService';
-import { registerUser } from '@/services/authService';
 import { User } from '@/types/user';
 import UserStatsCards from './components/UserStatsCards';
 import UserTableSection from './components/UserTableSection';
@@ -233,12 +232,11 @@ function UsersPageContent() {
 
     setIsSubmitting(true);
     try {
-      await registerUser({
+      await userService.createUser({
         nama: formState.nama.trim(),
         email: formState.email.trim(),
         whatsapp: formState.whatsapp.trim() || undefined,
         password: formState.password,
-        role: 'user',
       });
       setFormState({ nama: '', email: '', whatsapp: '', password: '' });
       setIsAddModalOpen(false);
