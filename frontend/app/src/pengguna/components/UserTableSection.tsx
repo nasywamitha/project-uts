@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Search, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, ArrowUpDown, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { User } from '@/types/user';
 
 type Props = {
@@ -12,6 +12,8 @@ type Props = {
   sort?: 'asc' | 'desc';
   setSort?: (val: 'asc' | 'desc') => void;
   onSelectUser: (user: User) => void;
+  onDeleteUser?: (user: User) => void;
+  deletingUserId?: string | number | null;
 };
 
 const PAGE_SIZE = 10;
@@ -26,6 +28,8 @@ export default function UserTableSection({
   sort = 'desc',
   setSort,
   onSelectUser,
+  onDeleteUser,
+  deletingUserId = null,
 }: Props) {
   const [page, setPage] = useState(1);
 
@@ -115,45 +119,62 @@ export default function UserTableSection({
                 </td>
               </tr>
             ) : (
-              paginatedUsers.map((user, index) => (
-                <tr key={user.id} className="hover:bg-gray-50/60">
-                  <td className="p-4 pl-4 text-gray-400">
-                    {(safePage - 1) * PAGE_SIZE + index + 1}
-                  </td>
-                  <td className="p-4">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${user.avatarBg}`}
-                      >
-                        {user.initials}
+              paginatedUsers.map((user, index) => {
+                const isDeleting = deletingUserId === user.id;
+
+                return (
+                  <tr key={user.id} className="hover:bg-gray-50/60">
+                    <td className="p-4 pl-4 text-gray-400">
+                      {(safePage - 1) * PAGE_SIZE + index + 1}
+                    </td>
+                    <td className="p-4">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${user.avatarBg}`}
+                        >
+                          {user.initials}
+                        </div>
+                        <span className="font-bold text-gray-800">{user.name}</span>
                       </div>
-                      <span className="font-bold text-gray-800">{user.name}</span>
-                    </div>
-                  </td>
-                  <td className="p-4 text-gray-500">{user.email}</td>
-                  <td className="p-4 text-center">
-                    <span
-                      className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-block ${
-                        user.status === 'Aktif'
-                          ? 'bg-emerald-100/70 text-emerald-600'
-                          : 'bg-red-100/70 text-red-500'
-                      }`}
-                    >
-                      {user.status}
-                    </span>
-                  </td>
-                  <td className="p-4 text-gray-500">{user.registerDate}</td>
-                  <td className="p-4 text-right pr-4 space-x-2">
-                    <button
-                      type="button"
-                      onClick={() => onSelectUser(user)}
-                      className="px-3 py-1 bg-amber-500 text-white hover:bg-amber-600 rounded-lg text-xs font-semibold inline-block transition cursor-pointer"
-                    >
-                      Detail
-                    </button>
-                  </td>
-                </tr>
-              ))
+                    </td>
+                    <td className="p-4 text-gray-500">{user.email}</td>
+                    <td className="p-4 text-center">
+                      <span
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold inline-block ${
+                          user.status === 'Aktif'
+                            ? 'bg-emerald-100/70 text-emerald-600'
+                            : 'bg-red-100/70 text-red-500'
+                        }`}
+                      >
+                        {user.status}
+                      </span>
+                    </td>
+                    <td className="p-4 text-gray-500">{user.registerDate}</td>
+                    <td className="p-4 text-right pr-4">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectUser(user)}
+                          className="px-3 py-1 bg-amber-500 text-white hover:bg-amber-600 rounded-lg text-xs font-semibold inline-block transition cursor-pointer"
+                        >
+                          Detail
+                        </button>
+                        {onDeleteUser && (
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => onDeleteUser(user)}
+                            className="inline-flex items-center gap-1 px-3 py-1 bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{isDeleting ? 'Menghapus...' : 'Hapus'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

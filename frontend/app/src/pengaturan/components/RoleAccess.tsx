@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Search, Plus, X } from 'lucide-react';
+import { Search, Plus, X, Trash2 } from 'lucide-react';
 import { settingsService, AdminAccessItem } from '@/services/settingsService';
 
 interface RoleAccessTabProps {
@@ -13,6 +13,7 @@ export default function RoleAccessTab({ roles = [], onRefresh }: RoleAccessTabPr
   const [items, setItems] = useState<AdminAccessItem[]>(roles);
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | number | null>(null);
 
   // State modal Edit Jabatan (role tetap 'Admin')
   const [editingAdmin, setEditingAdmin] = useState<AdminAccessItem | null>(null);
@@ -127,6 +128,46 @@ export default function RoleAccessTab({ roles = [], onRefresh }: RoleAccessTabPr
     }
   };
 
+  const handleDeleteAdmin = async (admin: AdminAccessItem) => {
+    if (deletingId !== null) return;
+
+    const label = admin.name || admin.email || String(admin.id);
+    const confirmed = window.confirm(
+      `Yakin ingin menghapus akun admin "${label}"? Tindakan ini tidak dapat dibatalkan.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(admin.id);
+    try {
+      const serviceWithDelete = settingsService as typeof settingsService & {
+        deleteAdmin?: (id: string | number) => Promise<unknown>;
+      };
+
+      if (typeof serviceWithDelete.deleteAdmin !== 'function') {
+        throw new Error('Fungsi hapus admin belum tersedia di settingsService.');
+      }
+
+      await serviceWithDelete.deleteAdmin(admin.id);
+
+      setItems((prev) => prev.filter((row) => row.id !== admin.id));
+      if (editingAdmin?.id === admin.id) {
+        setEditingAdmin(null);
+      }
+
+      await loadAdmins();
+      if (onRefresh) {
+        await onRefresh();
+      }
+
+      alert('Akun admin berhasil dihapus!');
+    } catch (error: any) {
+      console.error(error);
+      alert(error?.message || 'Gagal menghapus akun admin.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-xs">
       {/* Header Tabel: Search & Tombol Tambah */}
@@ -169,30 +210,49 @@ export default function RoleAccessTab({ roles = [], onRefresh }: RoleAccessTabPr
                 </td>
               </tr>
             ) : filteredRoles.length > 0 ? (
-              filteredRoles.map((admin) => (
-                <tr key={admin.id || admin.email} className="hover:bg-gray-50/50 transition">
-                  <td className="p-3 font-bold text-gray-800">
-                    {admin.name}
-                    <br />
-                    <span className="text-[10px] font-normal text-gray-400">{admin.email}</span>
-                  </td>
-                  <td className="p-3 text-gray-600">{admin.jabatan || '-'}</td>
-                  <td className="p-3">
-                    <span className="bg-indigo-100 text-indigo-700 px-2.5 py-1 rounded-full font-bold text-[10px]">
-                      Admin
-                    </span>
-                  </td>
-                  <td className="p-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(admin)}
-                      className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold transition cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                  </td>
-                </tr>
-              ))
+              filteredRoles.map((admin) => {
+                const isDeleting = deletingId === admin.id;
+                return (
+                  <tr key={admin.id || admin.email} className="hover:bg-gray-50/50 transition">
+                    <td className="p-3 font-bold text-gray-800">
+                      {admin.name}
+                      <br />
+                      <span className="text-[10px] font-normal text-gray-400">{admin.email}</span>
+                    </td>
+                    <td className="p-3 text-gray-600">{admin.jabatan || '-'}</td>
+                    <td className="p-3">
+                      <span className="bg-indigo-100 text-indigo-700 px-2.5 py-1 rounded-full font-bold text-[10px]">
+                        Admin
+                      </span>
+                    </td>
+                    <td className="p-3 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(admin)}
+                          className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold transition cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeleting || items.length <= 1}
+                          onClick={() => handleDeleteAdmin(admin)}
+                          title={
+                            items.length <= 1
+                              ? 'Minimal harus ada 1 admin aktif'
+                              : 'Hapus admin'
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{isDeleting ? 'Menghapus...' : 'Hapus'}</span>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             ) : (
               <tr>
                 <td colSpan={4} className="text-center py-6 text-gray-400">

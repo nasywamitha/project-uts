@@ -108,6 +108,15 @@ export const settingsService = {
     });
   },
 
+  deleteAdmin: async (id: number | string) => {
+    return apiFetch<unknown>(
+      `/settings/admins/${encodeURIComponent(String(id))}`,
+      {
+        method: 'DELETE',
+      }
+    );
+  },
+
   getSessions: async (): Promise<ActiveSessionItem[]> => {
     const result = await apiFetch<
       ActiveSessionItem[] | { data?: ActiveSessionItem[] }

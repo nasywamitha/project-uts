@@ -61,6 +61,9 @@ function UsersPageContent() {
   const [updatingStatus, setUpdatingStatus] = useState<boolean>(false);
   const [updatingRole, setUpdatingRole] = useState<boolean>(false);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
+  const [deletingUserId, setDeletingUserId] = useState<string | number | null>(
+    null
+  );
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [formState, setFormState] = useState({
@@ -80,7 +83,10 @@ function UsersPageContent() {
       id: selected.id,
       name: selected.name || 'Pengguna',
       email: selected.email || '-',
-      role: String(selected.role || 'user').toLowerCase() === 'admin' ? 'admin' : 'user',
+      role:
+        String(selected.role || 'user').toLowerCase() === 'admin'
+          ? 'admin'
+          : 'user',
       status: selected.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
       registerDate: selected.registerDate || '-',
       joinedSince: 'Data akun aktif',
@@ -173,6 +179,48 @@ function UsersPageContent() {
       setUpdatingRole(false);
     }
   };
+
+  const handleDeleteUser = useCallback(
+    async (targetUser: User) => {
+      if (deletingUserId !== null) return;
+
+      const ok = window.confirm(
+        `Yakin ingin menghapus akun pengguna "${targetUser.name}" (${targetUser.email})? Tindakan ini tidak dapat dibatalkan.`
+      );
+      if (!ok) return;
+
+      setDeletingUserId(targetUser.id);
+      try {
+        const serviceWithDelete = userService as typeof userService & {
+          deleteUser?: (id: string | number) => Promise<unknown>;
+        };
+
+        if (typeof serviceWithDelete.deleteUser === 'function') {
+          await serviceWithDelete.deleteUser(targetUser.id);
+        } else {
+          throw new Error('Fungsi hapus pengguna belum tersedia di userService.');
+        }
+
+        if (detailUser?.id === targetUser.id) {
+          setIsModalOpen(false);
+          setDetailUser(null);
+        }
+
+        refetchUsers();
+      } catch (err: unknown) {
+        const maybeAxios = err as { response?: { data?: { message?: string } } };
+        alert(
+          maybeAxios?.response?.data?.message ||
+            (err instanceof Error
+              ? err.message
+              : 'Gagal menghapus akun pengguna')
+        );
+      } finally {
+        setDeletingUserId(null);
+      }
+    },
+    [deletingUserId, detailUser?.id, refetchUsers]
+  );
 
   const handleCreateUser = async (e: FormEvent) => {
     e.preventDefault();
@@ -319,6 +367,8 @@ function UsersPageContent() {
         sort={sort}
         setSort={setSort}
         onSelectUser={openDetailModal}
+        onDeleteUser={handleDeleteUser}
+        deletingUserId={deletingUserId}
       />
 
       {isAddModalOpen && (
@@ -328,7 +378,9 @@ function UsersPageContent() {
             className="bg-white rounded-2xl p-6 max-w-md w-full shadow-xl border border-gray-100 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-gray-800">Tambah Pengguna Baru</h2>
+              <h2 className="text-base font-bold text-gray-800">
+                Tambah Pengguna Baru
+              </h2>
               <button
                 type="button"
                 onClick={() => setIsAddModalOpen(false)}
@@ -345,47 +397,63 @@ function UsersPageContent() {
             )}
 
             <div>
-              <label className="block font-bold text-gray-700 mb-1">Nama Lengkap *</label>
+              <label className="block font-bold text-gray-700 mb-1">
+                Nama Lengkap *
+              </label>
               <input
                 type="text"
                 required
                 value={formState.nama}
-                onChange={(e) => setFormState((p) => ({ ...p, nama: e.target.value }))}
+                onChange={(e) =>
+                  setFormState((p) => ({ ...p, nama: e.target.value }))
+                }
                 placeholder="Nama pengguna"
                 className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-amber-500"
               />
             </div>
 
             <div>
-              <label className="block font-bold text-gray-700 mb-1">Email *</label>
+              <label className="block font-bold text-gray-700 mb-1">
+                Email *
+              </label>
               <input
                 type="email"
                 required
                 value={formState.email}
-                onChange={(e) => setFormState((p) => ({ ...p, email: e.target.value }))}
+                onChange={(e) =>
+                  setFormState((p) => ({ ...p, email: e.target.value }))
+                }
                 placeholder="user@email.com"
                 className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-amber-500"
               />
             </div>
 
             <div>
-              <label className="block font-bold text-gray-700 mb-1">Nomor WhatsApp</label>
+              <label className="block font-bold text-gray-700 mb-1">
+                Nomor WhatsApp
+              </label>
               <input
                 type="text"
                 value={formState.whatsapp}
-                onChange={(e) => setFormState((p) => ({ ...p, whatsapp: e.target.value }))}
+                onChange={(e) =>
+                  setFormState((p) => ({ ...p, whatsapp: e.target.value }))
+                }
                 placeholder="081234567890"
                 className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-amber-500"
               />
             </div>
 
             <div>
-              <label className="block font-bold text-gray-700 mb-1">Password *</label>
+              <label className="block font-bold text-gray-700 mb-1">
+                Password *
+              </label>
               <input
                 type="password"
                 required
                 value={formState.password}
-                onChange={(e) => setFormState((p) => ({ ...p, password: e.target.value }))}
+                onChange={(e) =>
+                  setFormState((p) => ({ ...p, password: e.target.value }))
+                }
                 placeholder="Minimal 8 karakter"
                 className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-amber-500"
               />
@@ -422,9 +490,12 @@ function UsersPageContent() {
           >
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4 pb-5 border-b border-gray-100">
               <div>
-                <h2 className="text-xl font-bold text-gray-800">Detail Pengguna</h2>
+                <h2 className="text-xl font-bold text-gray-800">
+                  Detail Pengguna
+                </h2>
                 <p className="text-xs text-gray-400 mt-1">
-                  Rincian profil, sinkronisasi alokasi mobile app, dan log aktivitas pengguna.
+                  Rincian profil, sinkronisasi alokasi mobile app, dan log
+                  aktivitas pengguna.
                 </p>
               </div>
 
@@ -481,8 +552,12 @@ function UsersPageContent() {
                   />
                 </div>
 
-                <h3 className="text-base font-bold text-gray-800">{detailUser.name}</h3>
-                <p className="text-xs text-gray-400 mb-3 break-all">{detailUser.email}</p>
+                <h3 className="text-base font-bold text-gray-800">
+                  {detailUser.name}
+                </h3>
+                <p className="text-xs text-gray-400 mb-3 break-all">
+                  {detailUser.email}
+                </p>
 
                 <span
                   className={`text-xs font-semibold px-4 py-1 rounded-full mb-4 ${
@@ -504,13 +579,17 @@ function UsersPageContent() {
                   {updatingStatus ? 'Menyimpan...' : 'Ubah Status'}
                 </button>
 
-                <p className="text-[11px] text-gray-400">{detailUser.joinedSince}</p>
+                <p className="text-[11px] text-gray-400">
+                  {detailUser.joinedSince}
+                </p>
               </div>
 
               <div className="min-w-0 lg:col-span-7 bg-white rounded-2xl border border-gray-200 p-5 flex flex-col justify-between">
                 <div>
                   <div className="flex justify-between items-center mb-5">
-                    <h3 className="font-bold text-gray-800 text-sm">Informasi Akun</h3>
+                    <h3 className="font-bold text-gray-800 text-sm">
+                      Informasi Akun
+                    </h3>
                     <span className="text-xs text-gray-400 font-mono">
                       ID: {detailUser.id}
                     </span>
@@ -592,7 +671,9 @@ function UsersPageContent() {
 
             <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5">
               <div className="mb-4">
-                <h3 className="font-bold text-gray-800 text-sm">Riwayat Aktivitas</h3>
+                <h3 className="font-bold text-gray-800 text-sm">
+                  Riwayat Aktivitas
+                </h3>
                 <p className="text-xs text-gray-400 mt-0.5">
                   Aktivitas pengguna di aplikasi (tanpa detail keuangan)
                 </p>
@@ -614,7 +695,9 @@ function UsersPageContent() {
                           <td className="p-3.5 pl-4 text-gray-500 font-medium">
                             {act.date}
                           </td>
-                          <td className="p-3.5 font-bold text-gray-800">{act.action}</td>
+                          <td className="p-3.5 font-bold text-gray-800">
+                            {act.action}
+                          </td>
                           <td className="p-3.5">
                             {act.feature && act.feature !== '-' ? (
                               <span
@@ -632,7 +715,10 @@ function UsersPageContent() {
                       ))
                     ) : (
                       <tr>
-                        <td colSpan={3} className="p-6 text-center text-gray-400">
+                        <td
+                          colSpan={3}
+                          className="p-6 text-center text-gray-400"
+                        >
                           Belum ada riwayat aktivitas tercatat untuk pengguna ini.
                         </td>
                       </tr>
@@ -661,7 +747,9 @@ function UsersPageContent() {
 
 export default function UsersPage() {
   return (
-    <Suspense fallback={<p className="text-xs text-gray-400">Memuat data pengguna...</p>}>
+    <Suspense
+      fallback={<p className="text-xs text-gray-400">Memuat data pengguna...</p>}
+    >
       <UsersPageContent />
     </Suspense>
   );
