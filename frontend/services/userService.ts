@@ -37,6 +37,15 @@ export const userService = {
     );
   },
 
+  deleteUser: async (id: string | number) => {
+    return apiFetch<unknown>(
+      `/users/web/${encodeURIComponent(String(id))}`,
+      {
+        method: 'DELETE',
+      }
+    );
+  },
+
   getAdminUsers: async () => {
     return apiFetch<unknown>('/users');
   },
